@@ -1,4 +1,4 @@
-package com.venkatbhoogarbh.fintrack
+package com.venkatbhoogarbh.CipherTrack
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey

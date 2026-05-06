@@ -3,15 +3,15 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <application
-        android:name=".FinTrackApplication"
+        android:name=".CipherTrackApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
-        android:label="FinTrack"
+        android:label="CipherTrack"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.FinTrack">
+        android:theme="@style/Theme.CipherTrack">
 
         <!-- Main Activity - Launcher -->
         <activity

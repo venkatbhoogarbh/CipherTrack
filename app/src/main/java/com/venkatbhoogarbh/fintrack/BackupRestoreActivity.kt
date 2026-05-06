@@ -1,4 +1,4 @@
-package com.venkatbhoogarbh.fintrack
+package com.venkatbhoogarbh.CipherTrack
 
 import android.content.ContentValues
 import android.net.Uri
@@ -56,7 +56,7 @@ class BackupRestoreActivity : AppCompatActivity() {
                     // Encrypt the JSON data
                     val encryptedData = EncryptionUtil.encrypt(json, password)
 
-                    val fileName = "FinTrack_Backup_${System.currentTimeMillis()}.enc"
+                    val fileName = "CipherTrack_Backup_${System.currentTimeMillis()}.enc"
                     val contentValues = ContentValues().apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                         put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")

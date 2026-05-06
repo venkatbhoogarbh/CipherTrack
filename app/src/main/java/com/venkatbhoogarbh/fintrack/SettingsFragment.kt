@@ -1,4 +1,4 @@
-package com.venkatbhoogarbh.fintrack
+package com.venkatbhoogarbh.CipherTrack
 
 import android.content.Context
 import android.content.Intent
@@ -29,7 +29,7 @@ class SettingsFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        sharedPreferences = requireContext().getSharedPreferences("FinTrackPrefs", Context.MODE_PRIVATE)
+        sharedPreferences = requireContext().getSharedPreferences("CipherTrackPrefs", Context.MODE_PRIVATE)
 
         // Dark Mode Switch
         val darkModeSwitch = view.findViewById<Switch>(R.id.darkModeSwitch)
@@ -43,6 +43,8 @@ class SettingsFragment : Fragment() {
             } else {
                 AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
             }
+            // Recreate activity to apply theme changes
+            requireActivity().recreate()
         }
 
         // Backup and Restore
@@ -73,8 +75,8 @@ class SettingsFragment : Fragment() {
 
     private fun showAboutDialog() {
         AlertDialog.Builder(requireContext())
-            .setTitle("About FinTrack")
-            .setMessage("FinTrack v1.0\n\nPersonal Finance Manager\n\nSimple, private, and easy to use.\n\nNo cloud sync. Your data stays with you.")
+            .setTitle("About CipherTrack")
+            .setMessage("CipherTrack v1.0\n\nPersonal Finance Manager\n\nSimple, private, and easy to use.\n\nNo cloud sync. Your data stays with you.")
             .setPositiveButton("OK", null)
             .show()
     }

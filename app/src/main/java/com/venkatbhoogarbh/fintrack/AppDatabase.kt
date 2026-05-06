@@ -1,4 +1,4 @@
-package com.venkatbhoogarbh.fintrack
+package com.venkatbhoogarbh.CipherTrack
 
 import androidx.room.Database
 import androidx.room.Room
@@ -14,7 +14,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
-                Room.databaseBuilder(context, AppDatabase::class.java, "fintrack_db")
+                Room.databaseBuilder(context, AppDatabase::class.java, "CipherTrack_db")
                     .allowMainThreadQueries()
                     .build().also { INSTANCE = it }
             }

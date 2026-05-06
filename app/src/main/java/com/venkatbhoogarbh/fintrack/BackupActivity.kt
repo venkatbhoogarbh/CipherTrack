@@ -1,4 +1,4 @@
-package com.venkatbhoogarbh.fintrack
+package com.venkatbhoogarbh.CipherTrack
 
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity

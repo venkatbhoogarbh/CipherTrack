@@ -1,4 +1,4 @@
-package com.venkatbhoogarbh.fintrack
+package com.venkatbhoogarbh.CipherTrack
 
 import android.content.Context
 import com.google.gson.Gson
@@ -6,7 +6,7 @@ import com.google.gson.reflect.TypeToken
 
 object TransactionStorage {
 
-    private const val PREF_NAME = "fintrack_data"
+    private const val PREF_NAME = "CipherTrack_data"
     private const val KEY_TRANSACTIONS = "transactions"
 
     fun saveTransactions(context: Context, list: List<Transaction>) {

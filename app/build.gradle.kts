@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.venkatbhoogarbh.fintrack"
+    namespace = "com.venkatbhoogarbh.CipherTrack"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.venkatbhoogarbh.fintrack"
+        applicationId = "com.venkatbhoogarbh.CipherTrack"
         minSdk = 24
         targetSdk = 36
         versionCode = 1

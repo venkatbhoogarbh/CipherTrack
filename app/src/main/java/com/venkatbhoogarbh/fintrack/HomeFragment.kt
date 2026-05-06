@@ -1,7 +1,8 @@
-package com.venkatbhoogarbh.fintrack
+package com.venkatbhoogarbh.CipherTrack
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -9,7 +10,9 @@ import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import com.google.android.material.color.MaterialColors
 import java.util.Calendar
 
 class HomeFragment : Fragment() {
@@ -163,6 +166,17 @@ class HomeFragment : Fragment() {
         val transactionList = db.transactionDao().getAll()
         val recentTransactions = transactionList.takeLast(5).reversed()
 
+        // Resolve theme colors
+        val typedValue = TypedValue()
+        requireContext().theme.resolveAttribute(android.R.attr.windowBackground, typedValue, true)
+        val cardBgColor = ContextCompat.getColor(requireContext(), R.color.transaction_card_bg)
+        
+        requireContext().theme.resolveAttribute(android.R.attr.textColorPrimary, typedValue, true)
+        val textColorPrimary = ContextCompat.getColor(requireContext(), R.color.transaction_text_primary)
+        
+        requireContext().theme.resolveAttribute(android.R.attr.textColorSecondary, typedValue, true)
+        val textColorSecondary = ContextCompat.getColor(requireContext(), R.color.transaction_text_secondary)
+
         for (transaction in recentTransactions) {
             val card = com.google.android.material.card.MaterialCardView(requireContext())
             val cardParams = LinearLayout.LayoutParams(
@@ -174,7 +188,7 @@ class HomeFragment : Fragment() {
             card.cardElevation = 0f
             card.radius = 12f
             card.strokeWidth = 0
-            card.setCardBackgroundColor(requireContext().getColor(androidx.appcompat.R.color.background_material_dark))
+            card.setCardBackgroundColor(cardBgColor)
 
             val cardContent = LinearLayout(requireContext())
             cardContent.orientation = LinearLayout.HORIZONTAL
@@ -192,10 +206,10 @@ class HomeFragment : Fragment() {
             titleText.text = transaction.title
             titleText.textSize = 14f
             titleText.setTypeface(null, android.graphics.Typeface.BOLD)
-            titleText.setTextColor(requireContext().getColor(androidx.appcompat.R.color.primary_text_default_material_dark))
+            titleText.setTextColor(textColorPrimary)
 
             val amountText = TextView(requireContext())
-            amountText.text = if (transaction.type == "Earn") "+₹${transaction.amount}" else "-₹${transaction.amount}"
+            amountText.text = if (transaction.type == "Earn") "+ ₹${transaction.amount}" else "- ₹${transaction.amount}"
             amountText.textSize = 14f
             amountText.setTypeface(null, android.graphics.Typeface.BOLD)
 
@@ -208,7 +222,7 @@ class HomeFragment : Fragment() {
             val dateText = TextView(requireContext())
             dateText.text = transaction.date
             dateText.textSize = 12f
-            dateText.setTextColor(requireContext().getColor(androidx.appcompat.R.color.secondary_text_default_material_dark))
+            dateText.setTextColor(textColorSecondary)
             dateText.setPadding(0, 4, 0, 0)
 
             textContainer.addView(titleText)
@@ -231,7 +245,7 @@ class HomeFragment : Fragment() {
             val emptyText = TextView(requireContext())
             emptyText.text = "No recent transactions"
             emptyText.textSize = 14f
-            emptyText.setTextColor(requireContext().getColor(androidx.appcompat.R.color.secondary_text_default_material_dark))
+            emptyText.setTextColor(textColorSecondary)
             emptyText.gravity = android.view.Gravity.CENTER
             recentTransactionsContainer.addView(emptyText)
         }
@@ -289,14 +303,16 @@ class HomeFragment : Fragment() {
     }
 
     private fun updateMonthlyTotal(amount: Double) {
-        monthTotal.text = String.format("₹%.2f", amount)
+        monthTotal.text = String.format("₹ %.2f", amount)
+
+        val defaultColor = ContextCompat.getColor(requireContext(), R.color.transaction_text_primary)
 
         if (amount < 0) {
             monthTotal.setTextColor(android.graphics.Color.parseColor("#F44336"))
         } else if (amount > 0) {
             monthTotal.setTextColor(android.graphics.Color.parseColor("#4CAF50"))
         } else {
-            monthTotal.setTextColor(requireContext().getColor(androidx.appcompat.R.color.primary_text_default_material_dark))
+            monthTotal.setTextColor(defaultColor)
         }
     }
 

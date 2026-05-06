@@ -1,11 +1,11 @@
-package com.venkatbhoogarbh.fintrack
+package com.venkatbhoogarbh.CipherTrack
 
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
 import android.view.WindowManager
 
-class FinTrackApplication : Application() {
+class CipherTrackApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()

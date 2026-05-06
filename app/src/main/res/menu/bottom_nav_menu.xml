@@ -6,6 +6,11 @@
         android:title="Home" />
 
     <item
+        android:id="@+id/bottom_nav_reports"
+        android:icon="@drawable/ic_bottom_reports"
+        android:title="Reports" />
+
+    <item
         android:id="@+id/bottom_nav_ai"
         android:icon="@drawable/bottom_bar_ai"
         android:title="AI Analysis" />
@@ -14,9 +19,4 @@
         android:id="@+id/bottom_nav_settings"
         android:icon="@drawable/ic_bottom_settings"
         android:title="Settings" />
-
-    <item
-        android:id="@+id/bottom_nav_future"
-        android:icon="@drawable/ic_bottom_future"
-        android:title="Coming Soon" />
 </menu>

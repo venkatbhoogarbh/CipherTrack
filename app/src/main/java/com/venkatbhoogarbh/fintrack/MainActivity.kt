@@ -1,4 +1,4 @@
-package com.venkatbhoogarbh.fintrack
+package com.venkatbhoogarbh.CipherTrack
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -14,7 +14,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sharedPreferences: SharedPreferences
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        sharedPreferences = getSharedPreferences("FinTrackPrefs", Context.MODE_PRIVATE)
+        sharedPreferences = getSharedPreferences("CipherTrackPrefs", Context.MODE_PRIVATE)
         
         // Apply dark mode preference
         val isDarkMode = sharedPreferences.getBoolean("dark_mode", false)
@@ -45,16 +45,16 @@ class MainActivity : AppCompatActivity() {
                     loadFragment(HomeFragment())
                     true
                 }
+                R.id.bottom_nav_reports -> {
+                    loadFragment(ComingSoonFragment())
+                    true
+                }
                 R.id.bottom_nav_ai -> {
                     loadFragment(ComingSoonFragment())
                     true
                 }
                 R.id.bottom_nav_settings -> {
                     loadFragment(SettingsFragment())
-                    true
-                }
-                R.id.bottom_nav_future -> {
-                    loadFragment(ComingSoonFragment())
                     true
                 }
                 else -> false

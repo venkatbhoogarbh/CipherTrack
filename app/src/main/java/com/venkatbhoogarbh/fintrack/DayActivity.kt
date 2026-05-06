@@ -1,11 +1,13 @@
-package com.venkatbhoogarbh.fintrack
+package com.venkatbhoogarbh.CipherTrack
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.google.android.material.snackbar.Snackbar
@@ -66,6 +68,11 @@ class DayActivity : AppCompatActivity() {
         val db = AppDatabase.getInstance(this)
         val transactionList = db.transactionDao().getAll()
 
+        // Resolve theme colors
+        val cardBgColor = ContextCompat.getColor(this, R.color.transaction_card_bg)
+        val textColorPrimary = ContextCompat.getColor(this, R.color.transaction_text_primary)
+        val textColorSecondary = ContextCompat.getColor(this, R.color.transaction_text_secondary)
+
         for ((index, transaction) in transactionList.withIndex()) {
 
             if (transaction.date != currentDate) continue
@@ -87,7 +94,7 @@ class DayActivity : AppCompatActivity() {
             card.cardElevation = 2f
             card.radius = 16f
             card.strokeWidth = 0
-            card.setCardBackgroundColor(getColor(androidx.appcompat.R.color.background_material_dark))
+            card.setCardBackgroundColor(cardBgColor)
 
             val cardContent = LinearLayout(this)
             cardContent.orientation = LinearLayout.HORIZONTAL
@@ -105,7 +112,7 @@ class DayActivity : AppCompatActivity() {
             titleText.text = transaction.title
             titleText.textSize = 16f
             titleText.setTypeface(null, android.graphics.Typeface.BOLD)
-            titleText.setTextColor(getColor(androidx.appcompat.R.color.primary_text_default_material_dark))
+            titleText.setTextColor(textColorPrimary)
 
             val amountText = TextView(this)
             amountText.text = if (transaction.type == "Earn") "+₹${transaction.amount}" else "-₹${transaction.amount}"
@@ -121,7 +128,7 @@ class DayActivity : AppCompatActivity() {
             val descriptionText = TextView(this)
             descriptionText.text = if (transaction.description.isNotBlank()) transaction.description else "No description"
             descriptionText.textSize = 13f
-            descriptionText.setTextColor(getColor(androidx.appcompat.R.color.secondary_text_default_material_dark))
+            descriptionText.setTextColor(textColorSecondary)
             descriptionText.setPadding(0, 4, 0, 0)
 
             textContainer.addView(titleText)
@@ -137,7 +144,7 @@ class DayActivity : AppCompatActivity() {
             params.gravity = android.view.Gravity.CENTER_VERTICAL
             menuButton.layoutParams = params
             menuButton.setImageResource(R.drawable.ic_more_vert)
-            menuButton.setColorFilter(getColor(androidx.appcompat.R.color.secondary_text_default_material_dark))
+            menuButton.setColorFilter(textColorSecondary)
             menuButton.setPadding(12, 0, 12, 0)
             menuButton.setOnClickListener {
                 showPopupMenu(menuButton, index)
@@ -153,12 +160,14 @@ class DayActivity : AppCompatActivity() {
         dayTotal.text = "₹${String.format("%.2f", total)}"
 
         // Update total color based on value
+        val defaultColor = ContextCompat.getColor(this, R.color.transaction_text_primary)
+        
         if (total < 0) {
             dayTotal.setTextColor(android.graphics.Color.parseColor("#F44336"))
         } else if (total > 0) {
             dayTotal.setTextColor(android.graphics.Color.parseColor("#4CAF50"))
         } else {
-            dayTotal.setTextColor(getColor(androidx.appcompat.R.color.primary_text_default_material_dark))
+            dayTotal.setTextColor(defaultColor)
         }
     }
 
