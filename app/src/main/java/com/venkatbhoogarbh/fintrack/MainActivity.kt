@@ -46,7 +46,7 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 R.id.bottom_nav_reports -> {
-                    loadFragment(ComingSoonFragment())
+                    loadFragment(ReportsFragment())
                     true
                 }
                 R.id.bottom_nav_ai -> {

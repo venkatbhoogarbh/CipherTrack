@@ -9,6 +9,8 @@ material = "1.13.0"
 activity = "1.12.3"
 constraintlayout = "2.2.1"
 ksp = "2.3.2"   # add this line
+kotlin = "2.0.0"
+composeCompiler = "1.5.4"
 
 
 [libraries]
@@ -24,3 +26,4 @@ androidx-constraintlayout = { group = "androidx.constraintlayout", name = "const
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 ksp={id="com.google.devtools.ksp",version.ref="ksp"}
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
