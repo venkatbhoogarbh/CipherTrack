@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base application theme. -->
+    <style name="Theme.FinTrack" parent="Theme.Material3.DayNight">
+
+    <!-- Primary brand color. -->
+        <item name="colorPrimary">#00838F</item>
+        <item name="colorPrimaryVariant">#005A63</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <!-- Secondary brand color. -->
+        <item name="colorSecondary">#0CA3AA</item>
+        <item name="colorSecondaryVariant">#00838F</item>
+        <item name="colorOnSecondary">@color/black</item>
+        <!-- Status bar color. -->
+        <item name="android:statusBarColor">?attr/colorPrimaryVariant</item>
+        <!-- Customize your theme here. -->
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:fitsSystemWindows">false</item>
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowBackground">#FDF8F9</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <!-- Material 3 colors for light mode -->
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#212121</item>
+        <item name="colorSurfaceVariant">#F5F5F5</item>
+        <item name="colorOnSurfaceVariant">#808080</item>
+    </style>
+</resources>
