@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.platform.LocalContext
 import androidx.fragment.app.Fragment
 
 class ReportsFragment : Fragment() {
@@ -18,9 +19,11 @@ class ReportsFragment : Fragment() {
         return ComposeView(requireContext()).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
-                val db = AppDatabase.getInstance(requireContext())
-                val transactions = db.transactionDao().getAll()
-                ReportsScreen(transactions = transactions)
+                CipherTrackTheme {
+                    val db = AppDatabase.getInstance(LocalContext.current)
+                    val transactions = db.transactionDao().getAll()
+                    ReportsScreen(transactions = transactions)
+                }
             }
         }
     }
@@ -30,9 +33,11 @@ class ReportsFragment : Fragment() {
         // Refresh data when fragment resumes
         view?.let {
             (it as ComposeView).setContent {
-                val db = AppDatabase.getInstance(requireContext())
-                val transactions = db.transactionDao().getAll()
-                ReportsScreen(transactions = transactions)
+                CipherTrackTheme {
+                    val db = AppDatabase.getInstance(LocalContext.current)
+                    val transactions = db.transactionDao().getAll()
+                    ReportsScreen(transactions = transactions)
+                }
             }
         }
     }

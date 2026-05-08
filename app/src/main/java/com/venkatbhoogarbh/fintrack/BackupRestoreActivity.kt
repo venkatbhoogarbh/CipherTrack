@@ -36,11 +36,12 @@ class BackupRestoreActivity : AppCompatActivity() {
     private fun backupData() {
         // Show password dialog
         val passwordInput = EditText(this)
-        passwordInput.hint = "Enter encryption password"
+        passwordInput.hint = "Type password"
         passwordInput.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
 
         AlertDialog.Builder(this)
-            .setTitle("Encrypt Backup")
+            .setTitle("Encrypt your Backup")
+            .setMessage("⚠\uFE0FWarning: Secure your backup with a strong password (8+ characters, including symbols and numbers). For your privacy, there is no way to recover your data if the password is forgotten.")
             .setView(passwordInput)
             .setPositiveButton("Encrypt") { _, _ ->
                 val password = passwordInput.text.toString()
@@ -85,7 +86,7 @@ class BackupRestoreActivity : AppCompatActivity() {
     private fun restoreData(uri: Uri) {
         // Show password dialog for decryption
         val passwordInput = EditText(this)
-        passwordInput.hint = "Enter decryption password"
+        passwordInput.hint = "Type password"
         passwordInput.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
 
         AlertDialog.Builder(this)

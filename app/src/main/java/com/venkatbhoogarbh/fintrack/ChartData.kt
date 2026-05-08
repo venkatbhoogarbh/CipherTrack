@@ -3,7 +3,8 @@ package com.venkatbhoogarbh.CipherTrack
 data class WeeklyFinancialData(
     val weekLabel: String,
     val income: Double,
-    val expense: Double
+    val expense: Double,
+    val date: String = ""
 )
 
 data class CategorySpending(

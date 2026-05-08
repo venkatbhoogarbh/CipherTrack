@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#212121">
+    android:background="@color/settings_background">
 
     <!-- Header -->
     <LinearLayout
@@ -13,7 +13,7 @@
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:padding="16dp"
-        android:background="#212121">
+        android:background="@color/settings_background">
 
         <TextView
             android:layout_width="0dp"
@@ -22,7 +22,7 @@
             android:text="Settings"
             android:textSize="24sp"
             android:textStyle="bold"
-            android:textColor="#FFFFFF" />
+            android:textColor="@color/settings_text_primary" />
 
     </LinearLayout>
 
@@ -41,13 +41,12 @@
 
             <!-- Dark Mode -->
             <LinearLayout
-                android:id="@+id/settingDarkMode"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:padding="16dp"
-                android:background="#2C2C2C"
+                android:background="@color/settings_item_background"
                 android:layout_marginBottom="8dp"
                 android:clickable="true"
                 android:focusable="true">
@@ -56,7 +55,7 @@
                     android:layout_width="32dp"
                     android:layout_height="32dp"
                     android:src="@android:drawable/ic_menu_preferences"
-                    android:tint="#00838F" />
+                    android:tint="@color/settings_icon_tint" />
 
                 <TextView
                     android:layout_width="0dp"
@@ -64,7 +63,7 @@
                     android:layout_weight="1"
                     android:text="Dark Mode"
                     android:textSize="16sp"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@color/settings_text_primary"
                     android:layout_marginStart="16dp" />
 
                 <Switch
@@ -77,13 +76,12 @@
 
             <!-- Security -->
             <LinearLayout
-                android:id="@+id/settingSecurity"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:padding="16dp"
-                android:background="#2C2C2C"
+                android:background="@color/settings_item_background"
                 android:layout_marginBottom="8dp"
                 android:clickable="true"
                 android:focusable="true">
@@ -92,7 +90,7 @@
                     android:layout_width="32dp"
                     android:layout_height="32dp"
                     android:src="@android:drawable/ic_lock_lock"
-                    android:tint="#00838F" />
+                    android:tint="@color/settings_icon_tint" />
 
                 <TextView
                     android:layout_width="0dp"
@@ -100,7 +98,7 @@
                     android:layout_weight="1"
                     android:text="Security"
                     android:textSize="16sp"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@color/settings_text_primary"
                     android:layout_marginStart="16dp" />
 
                 <ImageView
@@ -119,7 +117,7 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:padding="16dp"
-                android:background="#2C2C2C"
+                android:background="@color/settings_item_background"
                 android:layout_marginBottom="8dp"
                 android:clickable="true"
                 android:focusable="true">
@@ -128,7 +126,7 @@
                     android:layout_width="32dp"
                     android:layout_height="32dp"
                     android:src="@android:drawable/ic_menu_save"
-                    android:tint="#00838F" />
+                    android:tint="@color/settings_icon_tint" />
 
                 <TextView
                     android:layout_width="0dp"
@@ -136,7 +134,7 @@
                     android:layout_weight="1"
                     android:text="Backup and Restore"
                     android:textSize="16sp"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@color/settings_text_primary"
                     android:layout_marginStart="16dp" />
 
                 <ImageView
@@ -148,40 +146,7 @@
             </LinearLayout>
 
             <!-- Statistics -->
-            <LinearLayout
-                android:id="@+id/settingStatistics"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:padding="16dp"
-                android:background="#2C2C2C"
-                android:layout_marginBottom="8dp"
-                android:clickable="true"
-                android:focusable="true">
 
-                <ImageView
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:src="@android:drawable/ic_menu_info_details"
-                    android:tint="#00838F" />
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Statistics"
-                    android:textSize="16sp"
-                    android:textColor="#FFFFFF"
-                    android:layout_marginStart="16dp" />
-
-                <ImageView
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
-                    android:src="@android:drawable/ic_menu_more"
-                    android:tint="#AAAAAA" />
-
-            </LinearLayout>
 
             <!-- About -->
             <LinearLayout
@@ -191,7 +156,7 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:padding="16dp"
-                android:background="#2C2C2C"
+                android:background="@color/settings_item_background"
                 android:layout_marginBottom="8dp"
                 android:clickable="true"
                 android:focusable="true">
@@ -200,7 +165,7 @@
                     android:layout_width="32dp"
                     android:layout_height="32dp"
                     android:src="@android:drawable/ic_menu_info_details"
-                    android:tint="#00838F" />
+                    android:tint="@color/settings_icon_tint" />
 
                 <TextView
                     android:layout_width="0dp"
@@ -208,7 +173,7 @@
                     android:layout_weight="1"
                     android:text="About"
                     android:textSize="16sp"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@color/settings_text_primary"
                     android:layout_marginStart="16dp" />
 
                 <ImageView
@@ -227,7 +192,7 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:padding="16dp"
-                android:background="#2C2C2C"
+                android:background="@color/settings_item_background"
                 android:layout_marginBottom="8dp"
                 android:clickable="true"
                 android:focusable="true">
@@ -236,7 +201,7 @@
                     android:layout_width="32dp"
                     android:layout_height="32dp"
                     android:src="@android:drawable/ic_menu_share"
-                    android:tint="#00838F" />
+                    android:tint="@color/settings_icon_tint" />
 
                 <TextView
                     android:layout_width="0dp"
@@ -244,7 +209,7 @@
                     android:layout_weight="1"
                     android:text="Support Development ☕"
                     android:textSize="16sp"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@color/settings_text_primary"
                     android:layout_marginStart="16dp" />
 
                 <ImageView
@@ -263,7 +228,7 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:padding="16dp"
-                android:background="#2C2C2C"
+                android:background="@color/settings_item_background"
                 android:layout_marginBottom="8dp"
                 android:clickable="true"
                 android:focusable="true">

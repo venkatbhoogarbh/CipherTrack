@@ -13,7 +13,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun DoubleBarChart(
     data: List<WeeklyFinancialData>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isDarkMode: Boolean = false
 ) {
     Canvas(
         modifier = modifier
@@ -32,8 +33,9 @@ fun DoubleBarChart(
         val maxScaledValue = if (maxValue > 0) maxValue * 1.2 else 1000.0
         
         // Initialize Paint objects outside draw loop for performance
+        val axisColor = if (isDarkMode) android.graphics.Color.WHITE else android.graphics.Color.GRAY
         val axisPaint = android.graphics.Paint().apply {
-            color = android.graphics.Color.GRAY
+            color = axisColor
             strokeWidth = 2f
             style = android.graphics.Paint.Style.STROKE
         }
@@ -49,7 +51,7 @@ fun DoubleBarChart(
         }
         
         val textPaint = android.graphics.Paint().apply {
-            color = android.graphics.Color.WHITE
+            color = if (isDarkMode) android.graphics.Color.WHITE else android.graphics.Color.BLACK
             textSize = 32f
             textAlign = android.graphics.Paint.Align.CENTER
         }
@@ -116,9 +118,24 @@ fun DoubleBarChart(
             drawContext.canvas.nativeCanvas.drawText(
                 weekData.weekLabel,
                 groupCenterX,
-                canvasHeight - padding + 30f,
+                canvasHeight - padding + 25f,
                 textPaint
             )
+            
+            // Draw date below day name
+            if (weekData.date.isNotEmpty()) {
+                val datePaint = android.graphics.Paint().apply {
+                    color = android.graphics.Color.GRAY
+                    textSize = 24f
+                    textAlign = android.graphics.Paint.Align.CENTER
+                }
+                drawContext.canvas.nativeCanvas.drawText(
+                    weekData.date,
+                    groupCenterX,
+                    canvasHeight - padding + 50f,
+                    datePaint
+                )
+            }
         }
     }
 }

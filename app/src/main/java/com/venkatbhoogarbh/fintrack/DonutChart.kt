@@ -16,7 +16,8 @@ import kotlin.math.sin
 @Composable
 fun DonutChart(
     data: List<CategorySpending>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isDarkMode: Boolean = false
 ) {
     Canvas(
         modifier = modifier
@@ -35,14 +36,15 @@ fun DonutChart(
         val totalAmount = data.sumOf { it.amount }
         
         // Initialize Paint objects outside draw loop for performance
+        val textColor = if (isDarkMode) android.graphics.Color.WHITE else android.graphics.Color.BLACK
         val textPaint = android.graphics.Paint().apply {
-            color = android.graphics.Color.WHITE
+            color = textColor
             textSize = 28f
             textAlign = android.graphics.Paint.Align.CENTER
         }
         
         val legendTextPaint = android.graphics.Paint().apply {
-            color = android.graphics.Color.WHITE
+            color = textColor
             textSize = 24f
             textAlign = android.graphics.Paint.Align.LEFT
         }

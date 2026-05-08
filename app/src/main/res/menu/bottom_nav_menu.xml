@@ -18,5 +18,5 @@
     <item
         android:id="@+id/bottom_nav_settings"
         android:icon="@drawable/ic_bottom_settings"
-        android:title="Settings" />
+        android:title="More settings" />
 </menu>

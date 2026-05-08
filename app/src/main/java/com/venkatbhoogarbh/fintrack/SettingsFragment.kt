@@ -4,9 +4,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.Toast
@@ -53,9 +58,6 @@ class SettingsFragment : Fragment() {
         }
 
         // Statistics
-        view.findViewById<LinearLayout>(R.id.settingStatistics).setOnClickListener {
-            showComingSoon("Statistics")
-        }
 
         // About
         view.findViewById<LinearLayout>(R.id.settingAbout).setOnClickListener {
@@ -90,15 +92,45 @@ class SettingsFragment : Fragment() {
     }
 
     private fun showClearDataDialog() {
-        AlertDialog.Builder(requireContext())
-            .setTitle("Clear All Data")
-            .setMessage("⚠️ This will delete ALL transactions. This cannot be undone!")
-            .setPositiveButton("Clear") { _, _ ->
-                val db = AppDatabase.getInstance(requireContext())
-                db.transactionDao().deleteAll()
-                Toast.makeText(requireContext(), "All data cleared", Toast.LENGTH_SHORT).show()
+        val editText = EditText(requireContext())
+        editText.hint = "Type CONFIRM DELETE to proceed"
+        editText.setOnEditorActionListener { _, actionId, event ->
+            if (actionId == EditorInfo.IME_ACTION_DONE ||
+                (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)) {
+                true // Consume the Enter key
+            } else {
+                false
             }
+        }
+
+        val dialog = AlertDialog.Builder(requireContext())
+            .setTitle("Clear All Data")
+            .setMessage("⚠️ This will delete ALL transactions. This cannot be undone!\n\nType 'CONFIRM DELETE' below to confirm.")
+            .setView(editText)
+            .setPositiveButton("Clear", null)
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+
+        dialog.show()
+
+        val positiveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        positiveButton.isEnabled = false
+
+        editText.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                positiveButton.isEnabled = s.toString() == "CONFIRM DELETE"
+            }
+
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        positiveButton.setOnClickListener {
+            val db = AppDatabase.getInstance(requireContext())
+            db.transactionDao().deleteAll()
+            Toast.makeText(requireContext(), "All data cleared", Toast.LENGTH_SHORT).show()
+            dialog.dismiss()
+        }
     }
 }

@@ -19,7 +19,6 @@
 
         <!-- Search Bar -->
         <EditText
-            android:id="@+id/searchBar"
             android:layout_width="0dp"
             android:layout_height="40dp"
             android:layout_weight="1"
@@ -35,7 +34,6 @@
 
         <!-- Lock Icon -->
         <ImageView
-            android:id="@+id/lockIcon"
             android:layout_width="40dp"
             android:layout_height="40dp"
             android:src="@drawable/ic_lock_open"

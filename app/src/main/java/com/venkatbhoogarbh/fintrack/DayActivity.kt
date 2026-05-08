@@ -1,9 +1,12 @@
 package com.venkatbhoogarbh.CipherTrack
 
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
 import android.content.Intent
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.*
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -20,8 +23,16 @@ class DayActivity : AppCompatActivity() {
     private lateinit var dayTotal: TextView
     private lateinit var dateText: TextView
     private lateinit var dayText: TextView
+    private lateinit var addTransactionFab: FloatingActionButton
+    private lateinit var manualFab: FloatingActionButton
+    private lateinit var speechFab: FloatingActionButton
+    private lateinit var scanFab: FloatingActionButton
+    private lateinit var manualFabContainer: LinearLayout
+    private lateinit var speechFabContainer: LinearLayout
+    private lateinit var scanFabContainer: LinearLayout
     private var currentDate: String = ""
     private var deletedTransaction: Transaction? = null
+    private var isFabExpanded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,7 +43,13 @@ class DayActivity : AppCompatActivity() {
 
         dateText = findViewById<TextView>(R.id.dateText)
         dayText = findViewById<TextView>(R.id.dayText)
-        val addTransaction = findViewById<FloatingActionButton>(R.id.addTransaction)
+        addTransactionFab = findViewById<FloatingActionButton>(R.id.addTransaction)
+        manualFab = findViewById<FloatingActionButton>(R.id.manualFab)
+        speechFab = findViewById<FloatingActionButton>(R.id.speechFab)
+        scanFab = findViewById<FloatingActionButton>(R.id.scanFab)
+        manualFabContainer = findViewById<LinearLayout>(R.id.manualFabContainer)
+        speechFabContainer = findViewById<LinearLayout>(R.id.speechFabContainer)
+        scanFabContainer = findViewById<LinearLayout>(R.id.scanFabContainer)
         val backButton = findViewById<ImageView>(R.id.backButton)
 
         transactionContainer = findViewById(R.id.transactionContainer)
@@ -45,10 +62,27 @@ class DayActivity : AppCompatActivity() {
             finish()
         }
 
-        addTransaction.setOnClickListener {
+        addTransactionFab.setOnClickListener {
+            toggleFabMenu()
+        }
+
+        manualFab.setOnClickListener {
             val intent = Intent(this, AddTransactionActivity::class.java)
             intent.putExtra("date", currentDate)
             startActivity(intent)
+            toggleFabMenu()
+        }
+
+        speechFab.setOnClickListener {
+            val intent = Intent(this, VoiceInputActivity::class.java)
+            intent.putExtra("date", currentDate)
+            startActivity(intent)
+            toggleFabMenu()
+        }
+
+        scanFab.setOnClickListener {
+            // TODO: Implement scan
+            toggleFabMenu()
         }
     }
 
@@ -222,6 +256,56 @@ class DayActivity : AppCompatActivity() {
         db.transactionDao().insert(transaction)
         deletedTransaction = null
         displayTransactions()
+    }
+
+    private fun toggleFabMenu() {
+        isFabExpanded = !isFabExpanded
+
+        // Rotate main FAB
+        val rotation = if (isFabExpanded) 45f else 0f
+        ObjectAnimator.ofFloat(addTransactionFab, "rotation", rotation).apply {
+            duration = 300
+            interpolator = AccelerateDecelerateInterpolator()
+            start()
+        }
+
+        // Animate sub-FAB containers visibility
+        val subFabContainers = listOf(manualFabContainer, speechFabContainer, scanFabContainer)
+        subFabContainers.forEachIndexed { index, container ->
+            if (isFabExpanded) {
+                container.scaleX = 0f
+                container.scaleY = 0f
+                container.alpha = 0f
+                container.visibility = View.VISIBLE
+                val animatorSet = AnimatorSet()
+                val scaleX = ObjectAnimator.ofFloat(container, "scaleX", 0f, 1f)
+                val scaleY = ObjectAnimator.ofFloat(container, "scaleY", 0f, 1f)
+                val alpha = ObjectAnimator.ofFloat(container, "alpha", 0f, 1f)
+                animatorSet.playTogether(scaleX, scaleY, alpha)
+                animatorSet.duration = 300
+                animatorSet.interpolator = AccelerateDecelerateInterpolator()
+                animatorSet.startDelay = (index * 50).toLong()
+                animatorSet.start()
+            } else {
+                val animatorSet = AnimatorSet()
+                val scaleX = ObjectAnimator.ofFloat(container, "scaleX", 1f, 0f)
+                val scaleY = ObjectAnimator.ofFloat(container, "scaleY", 1f, 0f)
+                val alpha = ObjectAnimator.ofFloat(container, "alpha", 1f, 0f)
+                animatorSet.playTogether(scaleX, scaleY, alpha)
+                animatorSet.duration = 200
+                animatorSet.interpolator = AccelerateDecelerateInterpolator()
+                animatorSet.startDelay = ((subFabContainers.size - 1 - index) * 30).toLong()
+                animatorSet.start()
+                animatorSet.addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        container.visibility = View.INVISIBLE
+                        container.scaleX = 1f
+                        container.scaleY = 1f
+                        container.alpha = 1f
+                    }
+                })
+            }
+        }
     }
 
     private fun showEditDialog(index: Int) {
