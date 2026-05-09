@@ -136,13 +136,15 @@ class DayActivity : AppCompatActivity() {
             // Skip sub-transactions from main list (they'll be shown under parents)
             if (transaction.parentId != null) continue
 
-            // Parent transaction amount is sum of children only
+            // Parent transaction amount: if has children, show sum of children; otherwise show own amount
             val childrenAmount = childrenAmounts[transaction.id] ?: 0.0
+            val hasChildren = transactionList.any { it.parentId == transaction.id }
+            val displayAmount = if (hasChildren) childrenAmount else transaction.amount
 
             if (transaction.type == "Earn") {
-                total += childrenAmount
+                total += displayAmount
             } else if (transaction.type == "Spent") {
-                total -= childrenAmount
+                total -= displayAmount
             }
 
             // Material 3 Card for each transaction
@@ -177,7 +179,7 @@ class DayActivity : AppCompatActivity() {
             titleText.setTextColor(textColorPrimary)
 
             val amountText = TextView(this)
-            amountText.text = if (transaction.type == "Earn") "+₹${String.format("%.2f", childrenAmount)}" else "-₹${String.format("%.2f", childrenAmount)}"
+            amountText.text = if (transaction.type == "Earn") "+₹${String.format("%.2f", displayAmount)}" else "-₹${String.format("%.2f", displayAmount)}"
             amountText.textSize = 18f
             amountText.setTypeface(null, android.graphics.Typeface.BOLD)
 
