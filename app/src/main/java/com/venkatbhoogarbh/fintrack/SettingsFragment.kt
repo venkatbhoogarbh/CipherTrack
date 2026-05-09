@@ -13,7 +13,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.Switch
+import com.google.android.material.switchmaterial.SwitchMaterial
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatDelegate
@@ -37,7 +37,7 @@ class SettingsFragment : Fragment() {
         sharedPreferences = requireContext().getSharedPreferences("CipherTrackPrefs", Context.MODE_PRIVATE)
 
         // Dark Mode Switch
-        val darkModeSwitch = view.findViewById<Switch>(R.id.darkModeSwitch)
+        val darkModeSwitch = view.findViewById<SwitchMaterial>(R.id.darkModeSwitch)
         val isDarkMode = sharedPreferences.getBoolean("dark_mode", false)
         darkModeSwitch.isChecked = isDarkMode
 
