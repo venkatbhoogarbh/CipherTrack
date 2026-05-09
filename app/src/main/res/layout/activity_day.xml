@@ -175,7 +175,7 @@
             android:src="@android:drawable/ic_menu_edit"
             app:backgroundTint="?attr/colorPrimary"
             app:fabSize="mini"
-            app:tint="?attr/colorOnPrimary"
+            app:tint="@android:color/white"
             app:elevation="0dp"
             app:pressedTranslationZ="0dp"
             android:stateListAnimator="@null" />
@@ -209,7 +209,7 @@
             android:src="@android:drawable/ic_btn_speak_now"
             app:backgroundTint="?attr/colorPrimary"
             app:fabSize="mini"
-            app:tint="?attr/colorOnPrimary"
+            app:tint="@android:color/white"
             app:elevation="0dp"
             app:pressedTranslationZ="0dp"
             android:stateListAnimator="@null" />

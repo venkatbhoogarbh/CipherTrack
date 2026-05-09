@@ -140,10 +140,15 @@ class DayActivity : AppCompatActivity() {
             val childrenAmount = childrenAmounts[transaction.id] ?: 0.0
             val hasChildren = transactionList.any { it.parentId == transaction.id }
             val displayAmount = if (hasChildren) childrenAmount else transaction.amount
+            val displayType = if (hasChildren) {
+                if (childrenAmount >= 0) "Earn" else "Spent"
+            } else {
+                transaction.type
+            }
 
-            if (transaction.type == "Earn") {
+            if (displayType == "Earn") {
                 total += displayAmount
-            } else if (transaction.type == "Spent") {
+            } else if (displayType == "Spent") {
                 total -= displayAmount
             }
 
@@ -179,11 +184,11 @@ class DayActivity : AppCompatActivity() {
             titleText.setTextColor(textColorPrimary)
 
             val amountText = TextView(this)
-            amountText.text = if (transaction.type == "Earn") "+₹${String.format("%.2f", displayAmount)}" else "-₹${String.format("%.2f", displayAmount)}"
+            amountText.text = if (displayType == "Earn") "+₹${String.format("%.2f", Math.abs(displayAmount))}" else "-₹${String.format("%.2f", Math.abs(displayAmount))}"
             amountText.textSize = 18f
             amountText.setTypeface(null, android.graphics.Typeface.BOLD)
 
-            if (transaction.type == "Earn") {
+            if (displayType == "Earn") {
                 amountText.setTextColor(android.graphics.Color.parseColor("#4CAF50"))
             } else {
                 amountText.setTextColor(android.graphics.Color.parseColor("#F44336"))

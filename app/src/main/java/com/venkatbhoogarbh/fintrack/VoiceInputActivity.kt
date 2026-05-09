@@ -85,8 +85,9 @@ class VoiceInputActivity : AppCompatActivity() {
     private fun startListening() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.ENGLISH)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
         }
 
         speechRecognizer.setRecognitionListener(object : RecognitionListener {
@@ -141,6 +142,15 @@ class VoiceInputActivity : AppCompatActivity() {
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 if (!matches.isNullOrEmpty()) {
                     recognizedText = matches[0]
+                    
+                    // Check for non-English characters
+                    if (containsNonEnglishCharacters(recognizedText)) {
+                        statusText.text = "Error: Non-English language detected. Please speak in English."
+                        isListening = false
+                        micButton.setImageResource(android.R.drawable.ic_btn_speak_now)
+                        return
+                    }
+                    
                     transcribedText.text = recognizedText
                     processAndSaveTransactions()
                 }
@@ -151,8 +161,9 @@ class VoiceInputActivity : AppCompatActivity() {
             override fun onPartialResults(partialResults: Bundle?) {
                 val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 if (!matches.isNullOrEmpty()) {
-                    transcribedText.text = matches[0]
-                    recognizedText = matches[0]
+                    val partialText = matches[0]
+                    transcribedText.text = partialText
+                    recognizedText = partialText
                     resetPauseTimer()
                 }
             }
@@ -233,8 +244,13 @@ class VoiceInputActivity : AppCompatActivity() {
     }
 
     private fun getCurrentDate(): String {
-        val format = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
+        val format = SimpleDateFormat("dd/MM/yyyy", Locale.ENGLISH)
         return format.format(Date())
+    }
+
+    private fun containsNonEnglishCharacters(text: String): Boolean {
+        // Check if text contains non-ASCII characters (which might indicate non-English)
+        return text.any { it.code > 127 }
     }
 
     override fun onRequestPermissionsResult(
