@@ -110,6 +110,20 @@ class DayActivity : AppCompatActivity() {
         val db = AppDatabase.getInstance(this)
         val transactionList = db.transactionDao().getAll()
 
+        // Calculate children amounts for parent transactions
+        val childrenAmounts = mutableMapOf<Int, Double>()
+        transactionList.forEach { transaction ->
+            val parentId = transaction.parentId
+            if (parentId != null) {
+                val currentAmount = childrenAmounts[parentId] ?: 0.0
+                if (transaction.type == "Earn") {
+                    childrenAmounts[parentId] = currentAmount + transaction.amount
+                } else {
+                    childrenAmounts[parentId] = currentAmount - transaction.amount
+                }
+            }
+        }
+
         // Resolve theme colors
         val cardBgColor = ContextCompat.getColor(this, R.color.transaction_card_bg)
         val textColorPrimary = ContextCompat.getColor(this, R.color.transaction_text_primary)
@@ -119,10 +133,16 @@ class DayActivity : AppCompatActivity() {
 
             if (transaction.date != currentDate) continue
 
+            // Skip sub-transactions from main list (they'll be shown under parents)
+            if (transaction.parentId != null) continue
+
+            // Parent transaction amount is sum of children only
+            val childrenAmount = childrenAmounts[transaction.id] ?: 0.0
+
             if (transaction.type == "Earn") {
-                total += transaction.amount
+                total += childrenAmount
             } else if (transaction.type == "Spent") {
-                total -= transaction.amount
+                total -= childrenAmount
             }
 
             // Material 3 Card for each transaction
@@ -157,7 +177,7 @@ class DayActivity : AppCompatActivity() {
             titleText.setTextColor(textColorPrimary)
 
             val amountText = TextView(this)
-            amountText.text = if (transaction.type == "Earn") "+₹${transaction.amount}" else "-₹${transaction.amount}"
+            amountText.text = if (transaction.type == "Earn") "+₹${String.format("%.2f", childrenAmount)}" else "-₹${String.format("%.2f", childrenAmount)}"
             amountText.textSize = 18f
             amountText.setTypeface(null, android.graphics.Typeface.BOLD)
 
@@ -197,13 +217,83 @@ class DayActivity : AppCompatActivity() {
             card.addView(cardContent)
 
             transactionContainer.addView(card)
+
+            // Add sub-transactions with indentation
+            val subTransactions = transactionList.filter { it.parentId == transaction.id }
+            subTransactions.forEach { subTransaction ->
+                val subCard = MaterialCardView(this)
+                val subCardParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                subCardParams.setMargins(32, 0, 0, 8)
+                subCard.layoutParams = subCardParams
+                subCard.cardElevation = 1f
+                subCard.radius = 12f
+                subCard.strokeWidth = 0
+                subCard.setCardBackgroundColor(cardBgColor)
+
+                val subCardContent = LinearLayout(this)
+                subCardContent.orientation = LinearLayout.HORIZONTAL
+                subCardContent.setPadding(16, 12, 16, 12)
+
+                val subTextContainer = LinearLayout(this)
+                subTextContainer.orientation = LinearLayout.VERTICAL
+                subTextContainer.layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f
+                )
+
+                val subTitleText = TextView(this)
+                subTitleText.text = "  → ${subTransaction.title}"
+                subTitleText.textSize = 14f
+                subTitleText.setTextColor(textColorPrimary)
+
+                val subAmountText = TextView(this)
+                subAmountText.text = if (subTransaction.type == "Earn") "+₹${subTransaction.amount}" else "-₹${subTransaction.amount}"
+                subAmountText.textSize = 15f
+
+                if (subTransaction.type == "Earn") {
+                    subAmountText.setTextColor(android.graphics.Color.parseColor("#4CAF50"))
+                } else {
+                    subAmountText.setTextColor(android.graphics.Color.parseColor("#F44336"))
+                }
+
+                val subDescriptionText = TextView(this)
+                subDescriptionText.text = if (subTransaction.description.isNotBlank()) "  ${subTransaction.description}" else ""
+                subDescriptionText.textSize = 12f
+                subDescriptionText.setTextColor(textColorSecondary)
+                subDescriptionText.setPadding(0, 2, 0, 0)
+
+                subTextContainer.addView(subTitleText)
+                subTextContainer.addView(subAmountText)
+                subTextContainer.addView(subDescriptionText)
+
+                val subMenuButton = ImageView(this)
+                val subParams = LinearLayout.LayoutParams(sizeInPx, sizeInPx)
+                subParams.gravity = android.view.Gravity.CENTER_VERTICAL
+                subMenuButton.layoutParams = subParams
+                subMenuButton.setImageResource(R.drawable.ic_more_vert)
+                subMenuButton.setColorFilter(textColorSecondary)
+                subMenuButton.setPadding(8, 0, 8, 0)
+                subMenuButton.setOnClickListener {
+                    showPopupMenu(subMenuButton, index)
+                }
+
+                subCardContent.addView(subTextContainer)
+                subCardContent.addView(subMenuButton)
+                subCard.addView(subCardContent)
+
+                transactionContainer.addView(subCard)
+            }
         }
 
         dayTotal.text = "₹${String.format("%.2f", total)}"
 
         // Update total color based on value
         val defaultColor = ContextCompat.getColor(this, R.color.transaction_text_primary)
-        
+
         if (total < 0) {
             dayTotal.setTextColor(android.graphics.Color.parseColor("#F44336"))
         } else if (total > 0) {
@@ -464,11 +554,15 @@ class DayActivity : AppCompatActivity() {
 
         val transaction = list[index]
 
-        // Get potential parent transactions (excluding current transaction and its descendants)
-        val parentTransactions = list.filter { it.id != transaction.id && it.parentId != transaction.id }
+        // Get potential parent transactions from current day only (excluding current transaction and its descendants)
+        val parentTransactions = list.filter { 
+            it.id != transaction.id && 
+            it.parentId != transaction.id &&
+            it.date == currentDate
+        }
 
         if (parentTransactions.isEmpty()) {
-            Toast.makeText(this, "No parent transactions available", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "No parent transactions available for this day", Toast.LENGTH_SHORT).show()
             return
         }
 
