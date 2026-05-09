@@ -30,7 +30,8 @@ class SpeechParser {
     private val incomeKeywords = setOf(
         "salary", "income", "earn", "earned", "earning",
         "bonus", "profit", "gain", "salary", "wages",
-        "dividend", "interest", "refund", "return"
+        "dividend", "interest", "refund", "return", "cashback",
+        "stipend"
     )
 
     /**

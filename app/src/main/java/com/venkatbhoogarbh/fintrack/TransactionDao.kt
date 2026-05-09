@@ -7,6 +7,12 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions")
     fun getAll(): List<Transaction>
 
+    @Query("SELECT * FROM transactions WHERE parentId IS NULL")
+    fun getParentTransactions(): List<Transaction>
+
+    @Query("SELECT * FROM transactions WHERE parentId = :parentId")
+    fun getSubTransactions(parentId: Int): List<Transaction>
+
     @Insert
     fun insert(transaction: Transaction)
 

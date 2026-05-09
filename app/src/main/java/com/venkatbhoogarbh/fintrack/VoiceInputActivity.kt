@@ -215,7 +215,7 @@ class VoiceInputActivity : AppCompatActivity() {
             val transaction = Transaction(
                 date = currentDate,
                 title = item.name,
-                description = "Voice input",
+                description = "Input by voice",
                 amount = item.amount.toDouble(),
                 type = item.type // Use the type determined by SpeechParser
             )

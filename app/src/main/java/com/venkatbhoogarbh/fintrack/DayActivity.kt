@@ -55,6 +55,12 @@ class DayActivity : AppCompatActivity() {
         transactionContainer = findViewById(R.id.transactionContainer)
         dayTotal = findViewById(R.id.dayTotal)
 
+        // Force FAB icons to white
+        addTransactionFab.setColorFilter(android.graphics.Color.WHITE)
+        manualFab.setColorFilter(android.graphics.Color.WHITE)
+        speechFab.setColorFilter(android.graphics.Color.WHITE)
+        scanFab.setColorFilter(android.graphics.Color.WHITE)
+
         dateText.text = currentDate
         dayText.text = getDayOfWeek(currentDate)
 
@@ -81,7 +87,9 @@ class DayActivity : AppCompatActivity() {
         }
 
         scanFab.setOnClickListener {
-            // TODO: Implement scan
+            val intent = Intent(this, ScanActivity::class.java)
+            intent.putExtra("date", currentDate)
+            startActivity(intent)
             toggleFabMenu()
         }
     }
@@ -220,11 +228,15 @@ class DayActivity : AppCompatActivity() {
         val popup = PopupMenu(this, view)
         popup.menu.add("Edit")
         popup.menu.add("Delete")
+        popup.menu.add("Nest under")
+        popup.menu.add("Add sub item")
 
         popup.setOnMenuItemClickListener { item ->
             when (item.title) {
                 "Edit" -> showEditDialog(index)
                 "Delete" -> deleteTransaction(index)
+                "Nest under" -> showNestUnderDialog(index)
+                "Add sub item" -> showAddSubItemDialog(index)
             }
             true
         }
@@ -320,23 +332,103 @@ class DayActivity : AppCompatActivity() {
         layout.orientation = LinearLayout.VERTICAL
         layout.setPadding(40, 20, 40, 10)
 
-        val titleInput = EditText(this)
+        // Title input with Material TextInputLayout
+        val titleInputLayout = com.google.android.material.textfield.TextInputLayout(this)
+        titleInputLayout.boxBackgroundMode = com.google.android.material.textfield.TextInputLayout.BOX_BACKGROUND_OUTLINE
+        val titleInput = com.google.android.material.textfield.TextInputEditText(this)
         titleInput.hint = "Title"
         titleInput.setText(transaction.title)
+        titleInputLayout.addView(titleInput)
 
-        val descriptionInput = EditText(this)
+        // Description input with Material TextInputLayout
+        val descriptionInputLayout = com.google.android.material.textfield.TextInputLayout(this)
+        descriptionInputLayout.boxBackgroundMode = com.google.android.material.textfield.TextInputLayout.BOX_BACKGROUND_OUTLINE
+        val descriptionInput = com.google.android.material.textfield.TextInputEditText(this)
         descriptionInput.hint = "Description"
         descriptionInput.setText(transaction.description)
+        descriptionInputLayout.addView(descriptionInput)
 
-        val amountInput = EditText(this)
+        // Amount input with Material TextInputLayout
+        val amountInputLayout = com.google.android.material.textfield.TextInputLayout(this)
+        amountInputLayout.boxBackgroundMode = com.google.android.material.textfield.TextInputLayout.BOX_BACKGROUND_OUTLINE
+        val amountInput = com.google.android.material.textfield.TextInputEditText(this)
         amountInput.hint = "Amount"
         amountInput.inputType = android.text.InputType.TYPE_CLASS_NUMBER or
                 android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
         amountInput.setText(transaction.amount.toString())
+        amountInputLayout.addView(amountInput)
 
-        layout.addView(titleInput)
-        layout.addView(descriptionInput)
-        layout.addView(amountInput)
+        // Transaction type selector
+        val typeLabel = TextView(this)
+        typeLabel.text = "\nTransaction Type"
+        typeLabel.textSize = 14f
+        typeLabel.setPadding(0, 16, 0, 8)
+
+        val segmentedButtonGroup = com.google.android.material.button.MaterialButtonToggleGroup(this)
+        segmentedButtonGroup.orientation = com.google.android.material.button.MaterialButtonToggleGroup.HORIZONTAL
+        segmentedButtonGroup.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        segmentedButtonGroup.setSelectionRequired(true)
+        segmentedButtonGroup.setSingleSelection(true)
+
+        val spentButton = com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        spentButton.text = "Spent"
+        spentButton.id = android.view.View.generateViewId()
+        spentButton.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+
+        val earnButton = com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        earnButton.text = "Earn"
+        earnButton.id = android.view.View.generateViewId()
+        earnButton.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+
+        segmentedButtonGroup.addView(spentButton)
+        segmentedButtonGroup.addView(earnButton)
+
+        // Set teal color for selected state
+        val tealColor = ContextCompat.getColor(this, R.color.transaction_text_primary)
+        segmentedButtonGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (isChecked) {
+                if (checkedId == spentButton.id) {
+                    spentButton.setBackgroundColor(tealColor)
+                    spentButton.setTextColor(android.graphics.Color.WHITE)
+                    earnButton.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    earnButton.setTextColor(tealColor)
+                } else {
+                    earnButton.setBackgroundColor(tealColor)
+                    earnButton.setTextColor(android.graphics.Color.WHITE)
+                    spentButton.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    spentButton.setTextColor(tealColor)
+                }
+            }
+        }
+
+        // Initialize button colors based on current selection
+        if (transaction.type == "Earn") {
+            earnButton.setBackgroundColor(tealColor)
+            earnButton.setTextColor(android.graphics.Color.WHITE)
+            spentButton.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            spentButton.setTextColor(tealColor)
+        } else {
+            spentButton.setBackgroundColor(tealColor)
+            spentButton.setTextColor(android.graphics.Color.WHITE)
+            earnButton.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            earnButton.setTextColor(tealColor)
+        }
+
+        // Set current type
+        if (transaction.type == "Earn") {
+            segmentedButtonGroup.check(earnButton.id)
+        } else {
+            segmentedButtonGroup.check(spentButton.id)
+        }
+
+        layout.addView(titleInputLayout)
+        layout.addView(descriptionInputLayout)
+        layout.addView(amountInputLayout)
+        layout.addView(typeLabel)
+        layout.addView(segmentedButtonGroup)
 
         AlertDialog.Builder(this)
             .setTitle("Edit Transaction")
@@ -346,16 +438,160 @@ class DayActivity : AppCompatActivity() {
                 val newTitle = titleInput.text.toString()
                 val newDescription = descriptionInput.text.toString()
                 val newAmount = amountInput.text.toString().toDoubleOrNull()
+                val newType = if (segmentedButtonGroup.checkedButtonId == earnButton.id) "Earn" else "Spent"
 
                 if (newTitle.isNotEmpty() && newAmount != null) {
                     val db = AppDatabase.getInstance(this)
                     val updated = transaction.copy(
                         title = newTitle,
                         description = newDescription,
-                        amount = newAmount
+                        amount = newAmount,
+                        type = newType
                     )
                     db.transactionDao().update(updated)
                     displayTransactions()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showNestUnderDialog(index: Int) {
+        val db = AppDatabase.getInstance(this)
+        val list = db.transactionDao().getAll()
+
+        if (index < 0 || index >= list.size) return
+
+        val transaction = list[index]
+
+        // Get potential parent transactions (excluding current transaction and its descendants)
+        val parentTransactions = list.filter { it.id != transaction.id && it.parentId != transaction.id }
+
+        if (parentTransactions.isEmpty()) {
+            Toast.makeText(this, "No parent transactions available", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val titles = parentTransactions.map { it.title }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("Nest under")
+            .setItems(titles) { _, which ->
+                val selectedParent = parentTransactions[which]
+                val updated = transaction.copy(parentId = selectedParent.id)
+                db.transactionDao().update(updated)
+                displayTransactions()
+                Toast.makeText(this, "Nested under ${selectedParent.title}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showAddSubItemDialog(index: Int) {
+        val db = AppDatabase.getInstance(this)
+        val list = db.transactionDao().getAll()
+
+        if (index < 0 || index >= list.size) return
+
+        val parentTransaction = list[index]
+
+        val layout = LinearLayout(this)
+        layout.orientation = LinearLayout.VERTICAL
+        layout.setPadding(40, 20, 40, 10)
+
+        val titleInputLayout = com.google.android.material.textfield.TextInputLayout(this)
+        titleInputLayout.boxBackgroundMode = com.google.android.material.textfield.TextInputLayout.BOX_BACKGROUND_OUTLINE
+        val titleInput = com.google.android.material.textfield.TextInputEditText(this)
+        titleInput.hint = "Title"
+        titleInputLayout.addView(titleInput)
+
+        val descriptionInputLayout = com.google.android.material.textfield.TextInputLayout(this)
+        descriptionInputLayout.boxBackgroundMode = com.google.android.material.textfield.TextInputLayout.BOX_BACKGROUND_OUTLINE
+        val descriptionInput = com.google.android.material.textfield.TextInputEditText(this)
+        descriptionInput.hint = "Description"
+        descriptionInputLayout.addView(descriptionInput)
+
+        val amountInputLayout = com.google.android.material.textfield.TextInputLayout(this)
+        amountInputLayout.boxBackgroundMode = com.google.android.material.textfield.TextInputLayout.BOX_BACKGROUND_OUTLINE
+        val amountInput = com.google.android.material.textfield.TextInputEditText(this)
+        amountInput.hint = "Amount"
+        amountInput.inputType = android.text.InputType.TYPE_CLASS_NUMBER or
+                android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        amountInputLayout.addView(amountInput)
+
+        val typeLabel = TextView(this)
+        typeLabel.text = "\nTransaction Type"
+        typeLabel.textSize = 14f
+        typeLabel.setPadding(0, 16, 0, 8)
+
+        val segmentedButtonGroup = com.google.android.material.button.MaterialButtonToggleGroup(this)
+        segmentedButtonGroup.orientation = com.google.android.material.button.MaterialButtonToggleGroup.HORIZONTAL
+        segmentedButtonGroup.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        segmentedButtonGroup.setSelectionRequired(true)
+        segmentedButtonGroup.setSingleSelection(true)
+
+        val spentButton = com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        spentButton.text = "Spent"
+        spentButton.id = android.view.View.generateViewId()
+        spentButton.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+
+        val earnButton = com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        earnButton.text = "Earn"
+        earnButton.id = android.view.View.generateViewId()
+        earnButton.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+
+        segmentedButtonGroup.addView(spentButton)
+        segmentedButtonGroup.addView(earnButton)
+
+        val tealColor = ContextCompat.getColor(this, R.color.transaction_text_primary)
+        segmentedButtonGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (isChecked) {
+                if (checkedId == spentButton.id) {
+                    spentButton.setBackgroundColor(tealColor)
+                    spentButton.setTextColor(android.graphics.Color.WHITE)
+                    earnButton.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    earnButton.setTextColor(tealColor)
+                } else {
+                    earnButton.setBackgroundColor(tealColor)
+                    earnButton.setTextColor(android.graphics.Color.WHITE)
+                    spentButton.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    spentButton.setTextColor(tealColor)
+                }
+            }
+        }
+
+        segmentedButtonGroup.check(spentButton.id)
+
+        layout.addView(titleInputLayout)
+        layout.addView(descriptionInputLayout)
+        layout.addView(amountInputLayout)
+        layout.addView(typeLabel)
+        layout.addView(segmentedButtonGroup)
+
+        AlertDialog.Builder(this)
+            .setTitle("Add Sub Item to ${parentTransaction.title}")
+            .setView(layout)
+            .setPositiveButton("Add") { _, _ ->
+                val title = titleInput.text.toString()
+                val description = descriptionInput.text.toString()
+                val amount = amountInput.text.toString().toDoubleOrNull()
+                val type = if (segmentedButtonGroup.checkedButtonId == earnButton.id) "Earn" else "Spent"
+
+                if (title.isNotEmpty() && amount != null) {
+                    val subTransaction = Transaction(
+                        date = parentTransaction.date,
+                        title = title,
+                        description = description,
+                        amount = amount,
+                        type = type,
+                        parentId = parentTransaction.id
+                    )
+                    db.transactionDao().insert(subTransaction)
+                    displayTransactions()
+                    Toast.makeText(this, "Sub item added", Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("Cancel", null)

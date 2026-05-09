@@ -1,6 +1,7 @@
 package com.venkatbhoogarbh.CipherTrack
 
 import android.content.ContentValues
+import android.content.Context
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -13,6 +14,10 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+
+fun Int.dpToPx(): Int {
+    return (this * android.content.res.Resources.getSystem().displayMetrics.density).toInt()
+}
 
 class BackupRestoreActivity : AppCompatActivity() {
 
@@ -38,12 +43,17 @@ class BackupRestoreActivity : AppCompatActivity() {
         val passwordInput = EditText(this)
         passwordInput.hint = "Type password"
         passwordInput.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        passwordInput.layoutParams = android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        passwordInput.setPadding(16.dpToPx(), 8.dpToPx(), 16.dpToPx(), 8.dpToPx())
 
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Encrypt your Backup")
             .setMessage("⚠\uFE0FWarning: Secure your backup with a strong password (8+ characters, including symbols and numbers). For your privacy, there is no way to recover your data if the password is forgotten.")
             .setView(passwordInput)
-            .setPositiveButton("Encrypt") { _, _ ->
+            .setPositiveButton("Encrypt") { dialog, _ ->
                 val password = passwordInput.text.toString()
                 if (password.isEmpty()) {
                     Toast.makeText(this, "Password cannot be empty", Toast.LENGTH_SHORT).show()
@@ -53,7 +63,7 @@ class BackupRestoreActivity : AppCompatActivity() {
                 try {
                     val transactions = db.transactionDao().getAll()
                     val json = Gson().toJson(transactions)
-                    
+
                     // Encrypt the JSON data
                     val encryptedData = EncryptionUtil.encrypt(json, password)
 
@@ -76,7 +86,30 @@ class BackupRestoreActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setBackgroundColor(android.graphics.Color.WHITE)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(android.graphics.Color.parseColor("#212121"))
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setBackgroundColor(android.graphics.Color.WHITE)
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(android.graphics.Color.parseColor("#212121"))
+
+            // Position buttons on either side
+            val positiveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            val negativeButton = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+
+            positiveButton?.layoutParams = (positiveButton?.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+                weight = 1f
+                marginStart = 24.dpToPx()
+            }
+
+            negativeButton?.layoutParams = (negativeButton?.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+                weight = 1f
+                marginEnd = 24.dpToPx()
+            }
+        }
+
+        dialog.show()
     }
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -88,12 +121,17 @@ class BackupRestoreActivity : AppCompatActivity() {
         val passwordInput = EditText(this)
         passwordInput.hint = "Type password"
         passwordInput.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        passwordInput.layoutParams = android.widget.LinearLayout.LayoutParams(
+            android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+            android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        passwordInput.setPadding(16.dpToPx(), 8.dpToPx(), 16.dpToPx(), 8.dpToPx())
 
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Decrypt and Restore Backup?")
             .setMessage("This will overwrite all existing data. Continue?")
             .setView(passwordInput)
-            .setPositiveButton("Yes") { _, _ ->
+            .setPositiveButton("Yes") { dialog, _ ->
                 val password = passwordInput.text.toString()
                 if (password.isEmpty()) {
                     Toast.makeText(this, "Password cannot be empty", Toast.LENGTH_SHORT).show()
@@ -126,6 +164,29 @@ class BackupRestoreActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setBackgroundColor(android.graphics.Color.WHITE)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(android.graphics.Color.parseColor("#212121"))
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setBackgroundColor(android.graphics.Color.WHITE)
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(android.graphics.Color.parseColor("#212121"))
+
+            // Position buttons on either side
+            val positiveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            val negativeButton = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+
+            positiveButton?.layoutParams = (positiveButton?.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+                weight = 1f
+                marginStart = 24.dpToPx()
+            }
+
+            negativeButton?.layoutParams = (negativeButton?.layoutParams as? android.widget.LinearLayout.LayoutParams)?.apply {
+                weight = 1f
+                marginEnd = 24.dpToPx()
+            }
+        }
+
+        dialog.show()
     }
 }
