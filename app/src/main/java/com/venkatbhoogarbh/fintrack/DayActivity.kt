@@ -216,7 +216,7 @@ class DayActivity : AppCompatActivity() {
             menuButton.setColorFilter(textColorSecondary)
             menuButton.setPadding(12, 0, 12, 0)
             menuButton.setOnClickListener {
-                showPopupMenu(menuButton, index)
+                showPopupMenu(menuButton, transaction)
             }
 
             cardContent.addView(textContainer)
@@ -285,7 +285,7 @@ class DayActivity : AppCompatActivity() {
                 subMenuButton.setColorFilter(textColorSecondary)
                 subMenuButton.setPadding(8, 0, 8, 0)
                 subMenuButton.setOnClickListener {
-                    showPopupMenu(subMenuButton, index)
+                    showPopupMenu(subMenuButton, subTransaction)
                 }
 
                 subCardContent.addView(subTextContainer)
@@ -321,19 +321,31 @@ class DayActivity : AppCompatActivity() {
         }
     }
 
-    private fun showPopupMenu(view: View, index: Int) {
+    private fun showPopupMenu(view: View, transaction: Transaction) {
+        val db = AppDatabase.getInstance(this)
+        val transactionList = db.transactionDao().getAll()
+        val hasChildren = transactionList.any { it.parentId == transaction.id }
+
         val popup = PopupMenu(this, view)
         popup.menu.add("Edit")
         popup.menu.add("Delete")
-        popup.menu.add("Nest under")
-        popup.menu.add("Add sub item")
+
+        // Only show "Nest under" if it's NOT a parent (doesn't have children)
+        if (!hasChildren) {
+            popup.menu.add("Nest under")
+        }
+        
+        // Only show "Add sub item" for top-level transactions
+        if (transaction.parentId == null) {
+            popup.menu.add("Add sub item")
+        }
 
         popup.setOnMenuItemClickListener { item ->
             when (item.title) {
-                "Edit" -> showEditDialog(index)
-                "Delete" -> deleteTransaction(index)
-                "Nest under" -> showNestUnderDialog(index)
-                "Add sub item" -> showAddSubItemDialog(index)
+                "Edit" -> showEditDialog(transaction)
+                "Delete" -> deleteTransaction(transaction)
+                "Nest under" -> showNestUnderDialog(transaction)
+                "Add sub item" -> showAddSubItemDialog(transaction)
             }
             true
         }
@@ -341,22 +353,17 @@ class DayActivity : AppCompatActivity() {
         popup.show()
     }
 
-    private fun deleteTransaction(index: Int) {
+    private fun deleteTransaction(transaction: Transaction) {
         val db = AppDatabase.getInstance(this)
-        val list = db.transactionDao().getAll()
+        deletedTransaction = transaction
+        db.transactionDao().delete(transaction)
+        displayTransactions()
 
-        if (index >= 0 && index < list.size) {
-            val transaction = list[index]
-            deletedTransaction = transaction
-            db.transactionDao().delete(transaction)
-            displayTransactions()
-
-            Snackbar.make(transactionContainer, "Transaction deleted", Snackbar.LENGTH_LONG)
-                .setAction("Undo") {
-                    undoDelete()
-                }
-                .show()
-        }
+        Snackbar.make(transactionContainer, "Transaction deleted", Snackbar.LENGTH_LONG)
+            .setAction("Undo") {
+                undoDelete()
+            }
+            .show()
     }
 
     private fun undoDelete() {
@@ -417,13 +424,7 @@ class DayActivity : AppCompatActivity() {
         }
     }
 
-    private fun showEditDialog(index: Int) {
-        val db = AppDatabase.getInstance(this)
-        val list = db.transactionDao().getAll()
-
-        if (index < 0 || index >= list.size) return
-
-        val transaction = list[index]
+    private fun showEditDialog(transaction: Transaction) {
 
         val layout = LinearLayout(this)
         layout.orientation = LinearLayout.VERTICAL
@@ -553,13 +554,9 @@ class DayActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showNestUnderDialog(index: Int) {
+    private fun showNestUnderDialog(transaction: Transaction) {
         val db = AppDatabase.getInstance(this)
         val list = db.transactionDao().getAll()
-
-        if (index < 0 || index >= list.size) return
-
-        val transaction = list[index]
 
         // Get potential parent transactions from current day only (excluding current transaction and its descendants)
         val parentTransactions = list.filter { 
@@ -588,13 +585,8 @@ class DayActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showAddSubItemDialog(index: Int) {
+    private fun showAddSubItemDialog(parentTransaction: Transaction) {
         val db = AppDatabase.getInstance(this)
-        val list = db.transactionDao().getAll()
-
-        if (index < 0 || index >= list.size) return
-
-        val parentTransaction = list[index]
 
         val layout = LinearLayout(this)
         layout.orientation = LinearLayout.VERTICAL
