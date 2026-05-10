@@ -57,12 +57,30 @@
 
         </FrameLayout>
 
-        <!-- Camera Preview -->
-        <TextureView
-            android:id="@+id/cameraPreview"
+        <!-- Camera Preview Container -->
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="450dp"
-            android:layout_weight="1" />
+            android:layout_weight="1">
+
+            <TextureView
+                android:id="@+id/cameraPreview"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <!-- Scanning Region Overlay -->
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#80000000" />
+
+            <View
+                android:layout_width="280dp"
+                android:layout_height="380dp"
+                android:layout_gravity="center"
+                android:background="@drawable/scan_border" />
+
+        </FrameLayout>
 
         <!-- Status Text -->
         <TextView

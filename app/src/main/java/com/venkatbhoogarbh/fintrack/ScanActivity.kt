@@ -123,12 +123,40 @@ class ScanActivity : AppCompatActivity() {
     }
 
     private fun openGallery() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), STORAGE_PERMISSION_CODE)
+        // On Android 13+ (API 33+), use photo picker which doesn't require storage permission
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            try {
+                val intent = Intent(android.provider.MediaStore.ACTION_PICK_IMAGES)
+                galleryPickerLauncher.launch(intent)
+            } catch (e: Exception) {
+                // Fallback to traditional gallery if photo picker not available
+                openTraditionalGallery()
+            }
         } else {
-            val intent = Intent(Intent.ACTION_PICK)
+            // On older versions, check storage permission
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), STORAGE_PERMISSION_CODE)
+            } else {
+                openTraditionalGallery()
+            }
+        }
+    }
+
+    private fun openTraditionalGallery() {
+        try {
+            val intent = Intent(Intent.ACTION_GET_CONTENT)
             intent.type = "image/*"
-            galleryPickerLauncher.launch(intent)
+            intent.addCategory(Intent.CATEGORY_OPENABLE)
+            
+            // Verify the intent can be resolved
+            if (intent.resolveActivity(packageManager) != null) {
+                galleryPickerLauncher.launch(intent)
+            } else {
+                Toast.makeText(this, "No gallery app found", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Error opening gallery: ${e.message}", Toast.LENGTH_SHORT).show()
+            e.printStackTrace()
         }
     }
 
@@ -213,9 +241,11 @@ class ScanActivity : AppCompatActivity() {
         isScanning = true
 
         try {
-            val bitmap = cameraPreview.getBitmap()
-            if (bitmap != null) {
-                performOCR(bitmap)
+            val fullBitmap = cameraPreview.getBitmap()
+            if (fullBitmap != null) {
+                // Crop to scanning region (center 280x380 area)
+                val croppedBitmap = cropToScanningRegion(fullBitmap)
+                performOCR(croppedBitmap)
             } else {
                 isScanning = false
                 Toast.makeText(this, "Failed to capture image", Toast.LENGTH_SHORT).show()
@@ -227,10 +257,35 @@ class ScanActivity : AppCompatActivity() {
         }
     }
 
+    private fun cropToScanningRegion(bitmap: Bitmap): Bitmap {
+        val width = bitmap.width
+        val height = bitmap.height
+        
+        // Calculate crop region (center area)
+        // The overlay is 280x380 dp, convert to pixels
+        val density = resources.displayMetrics.density
+        val cropWidth = (280 * density).toInt()
+        val cropHeight = (380 * density).toInt()
+        
+        val left = (width - cropWidth) / 2
+        val top = (height - cropHeight) / 2
+        
+        // Ensure crop region is within bitmap bounds
+        val safeLeft = left.coerceAtLeast(0)
+        val safeTop = top.coerceAtLeast(0)
+        val safeWidth = cropWidth.coerceAtMost(width - safeLeft)
+        val safeHeight = cropHeight.coerceAtMost(height - safeTop)
+        
+        return Bitmap.createBitmap(bitmap, safeLeft, safeTop, safeWidth, safeHeight)
+    }
+
     private fun performOCR(bitmap: Bitmap) {
         statusText.text = "Scanning bill..."
         
-        val image = InputImage.fromBitmap(bitmap, 0)
+        // Preprocess image for better OCR
+        val processedBitmap = preprocessImage(bitmap)
+        
+        val image = InputImage.fromBitmap(processedBitmap, 0)
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
         recognizer.process(image)
@@ -287,6 +342,43 @@ class ScanActivity : AppCompatActivity() {
         Handler().postDelayed({
             finish()
         }, 1500)
+    }
+
+    private fun preprocessImage(bitmap: Bitmap): Bitmap {
+        // Convert to grayscale for better text recognition
+        val grayBitmap = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.RGB_565)
+        val canvas = android.graphics.Canvas(grayBitmap)
+        val paint = android.graphics.Paint()
+        val colorMatrix = android.graphics.ColorMatrix()
+        colorMatrix.setSaturation(0f) // Remove color
+        val filter = android.graphics.ColorMatrixColorFilter(colorMatrix)
+        paint.colorFilter = filter
+        canvas.drawBitmap(bitmap, 0f, 0f, paint)
+        
+        // Increase contrast
+        val contrastBitmap = increaseContrast(grayBitmap)
+        
+        return contrastBitmap
+    }
+
+    private fun increaseContrast(bitmap: Bitmap): Bitmap {
+        val contrast = 2.0f // Contrast factor
+        val width = bitmap.width
+        val height = bitmap.height
+        
+        val result = bitmap.copy(Bitmap.Config.ARGB_8888, true)
+        val pixels = IntArray(width * height)
+        result.getPixels(pixels, 0, width, 0, 0, width, height)
+        
+        for (i in pixels.indices) {
+            val color = pixels[i]
+            val gray = (color shr 16 and 0xFF) // Red channel (grayscale)
+            val newGray = ((gray - 128) * contrast + 128).toInt().coerceIn(0, 255)
+            pixels[i] = (newGray shl 16) or (newGray shl 8) or newGray or 0xFF000000.toInt()
+        }
+        
+        result.setPixels(pixels, 0, width, 0, 0, width, height)
+        return result
     }
 
     private fun closeCamera() {
