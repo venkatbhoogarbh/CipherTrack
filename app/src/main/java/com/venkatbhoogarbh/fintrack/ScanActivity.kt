@@ -320,15 +320,31 @@ class ScanActivity : AppCompatActivity() {
 
         // Save transactions to database
         val db = AppDatabase.getInstance(this)
+        
+        // Calculate total amount for parent transaction
+        val totalAmount = transactions.sumOf { it.amount }
+        
+        // Create parent "Food" transaction
+        val parentTransaction = Transaction(
+            date = currentDate,
+            title = "Food",
+            description = "Bill scan - ${transactions.size} items",
+            amount = totalAmount,
+            type = "Spent",
+            parentId = null
+        )
+        val parentId = db.transactionDao().insert(parentTransaction).toInt()
+        
+        // Create child transactions for each bill item
         var savedCount = 0
-
         for (item in transactions) {
             val transaction = Transaction(
                 date = currentDate,
                 title = item.name,
-                description = "Bill scan",
+                description = item.description.ifEmpty { "Bill scan" },
                 amount = item.amount,
-                type = "Spent" // Default to expense for bill items
+                type = "Spent",
+                parentId = parentId
             )
             db.transactionDao().insert(transaction)
             savedCount++

@@ -163,8 +163,8 @@ class HomeFragment : Fragment() {
         recentTransactionsContainer.removeAllViews()
 
         val db = AppDatabase.getInstance(requireContext())
-        val transactionList = db.transactionDao().getAll()
-        val recentTransactions = transactionList.takeLast(5).reversed()
+        val parentTransactions = db.transactionDao().getParentTransactions()
+        val recentTransactions = parentTransactions.takeLast(5).reversed()
 
         // Resolve theme colors
         val typedValue = TypedValue()
@@ -191,8 +191,11 @@ class HomeFragment : Fragment() {
             card.setCardBackgroundColor(cardBgColor)
 
             val cardContent = LinearLayout(requireContext())
-            cardContent.orientation = LinearLayout.HORIZONTAL
+            cardContent.orientation = LinearLayout.VERTICAL
             cardContent.setPadding(16, 12, 16, 12)
+
+            val topRow = LinearLayout(requireContext())
+            topRow.orientation = LinearLayout.HORIZONTAL
 
             val textContainer = LinearLayout(requireContext())
             textContainer.orientation = LinearLayout.VERTICAL
@@ -226,10 +229,50 @@ class HomeFragment : Fragment() {
             dateText.setPadding(0, 4, 0, 0)
 
             textContainer.addView(titleText)
-            textContainer.addView(amountText)
-            textContainer.addView(dateText)
+            topRow.addView(textContainer)
+            topRow.addView(amountText)
 
-            cardContent.addView(textContainer)
+            cardContent.addView(topRow)
+            cardContent.addView(dateText)
+
+            // Add child transactions if any
+            val subTransactions = db.transactionDao().getSubTransactions(transaction.id)
+            if (subTransactions.isNotEmpty()) {
+                val divider = View(requireContext())
+                divider.layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    1
+                )
+                divider.setBackgroundColor(textColorSecondary)
+                divider.alpha = 0.3f
+                divider.setPadding(0, 8, 0, 0)
+                cardContent.addView(divider)
+
+                for (subTx in subTransactions) {
+                    val subRow = LinearLayout(requireContext())
+                    subRow.orientation = LinearLayout.HORIZONTAL
+                    subRow.setPadding(16, 4, 0, 4)
+
+                    val subTitle = TextView(requireContext())
+                    subTitle.text = "• ${subTx.title}"
+                    subTitle.textSize = 12f
+                    subTitle.setTextColor(textColorSecondary)
+                    subTitle.layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1f
+                    )
+
+                    val subAmount = TextView(requireContext())
+                    subAmount.text = "₹${subTx.amount}"
+                    subAmount.textSize = 12f
+                    subAmount.setTextColor(textColorSecondary)
+
+                    subRow.addView(subTitle)
+                    subRow.addView(subAmount)
+                    cardContent.addView(subRow)
+                }
+            }
             card.addView(cardContent)
 
             card.setOnClickListener {

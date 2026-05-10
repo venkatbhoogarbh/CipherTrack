@@ -14,7 +14,7 @@ interface TransactionDao {
     fun getSubTransactions(parentId: Int): List<Transaction>
 
     @Insert
-    fun insert(transaction: Transaction)
+    fun insert(transaction: Transaction): Long
 
     @Query("DELETE FROM transactions")
     fun deleteAll()
