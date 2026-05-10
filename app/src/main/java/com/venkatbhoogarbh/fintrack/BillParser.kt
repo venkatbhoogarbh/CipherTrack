@@ -11,158 +11,219 @@ data class BillTransactionItem(
 )
 
 /**
- * BillParser - Parses OCR text from bills to extract transaction items
- * Optimized for food bills with quantity, GST, and offer detection
+ * BillParser - Advanced parser with noise rejection and line-joining heuristics.
  */
 class BillParser {
 
-    // Regex pattern to match price formats (₹100, 100.00, etc.)
-    private val pricePattern = Regex("₹?[0-9,]+\\.?[0-9]*")
-    
-    // Regex to match quantity (e.g., "2x", "Qty: 2", "2 pcs", "2 nos")
-    private val quantityPattern = Regex("(?i)(?:qty|quantity|\\bx\\b|pcs|nos|pieces)?\\s*([0-9]+)")
-    
-    // Regex to match GST/Tax (e.g., "GST 18%", "Tax: 5%")
-    private val taxPattern = Regex("(?i)(?:gst|vat|tax|cgst|sgst)\\s*[:]?\\s*([0-9]+(?:\\.[0-9]+)?)%?")
-    
-    // Regex to match offers/discounts (e.g., "OFFER 10%", "Discount: ₹50")
-    private val offerPattern = Regex("(?i)(?:offer|discount|off)\\s*[:]?\\s*(?:₹)?([0-9,]+(?:\\.[0-9]*)?)%?")
+    var detectedBusinessName: String = "Bill Scan"
+        private set
 
-    // Common bill item keywords to filter out
-    private val filterKeywords = setOf(
-        "total", "subtotal", "amount", "payable", "bill", "invoice", "date", "time",
-        "cash", "card", "credit", "debit", "change", "balance", "grand", "net"
-    )
+    // Matches price formats: supports decimals or integers, handles commas and currencies
+    private val pricePattern = Regex("(?:₹|Rs\\.?|INR|€|\\$|EUR)?\\s*([0-9,]+(?:\\.[0-9]{1,2})?)")
     
-    // Food-related keywords to prioritize
-    private val foodKeywords = setOf(
-        "food", "meal", "rice", "curry", "biryani", "pizza", "burger", "chicken", "mutton",
-        "fish", "veg", "non-veg", "drink", "beverage", "coffee", "tea", "juice", "water",
-        "soda", "coke", "pepsi", "fries", "sandwich", "roll", "wrap", "noodle", "soup",
-        "salad", "dessert", "cake", "ice cream", "chocolate", "bread", "butter", "cheese",
-        "milk", "egg", "breakfast", "lunch", "dinner", "snack", "starter", "appetizer",
-        "main", "course", "side", "dish", "menu", "order", "item", "plate", "bowl", "cup",
-        "glass", "bottle", "can", "packet", "piece", "slice", "serving"
+    // Matches standalone quantity prefixes or hints
+    private val standaloneQtyPattern = Regex("^([0-9]{1,2})\\s+")
+    private val quantityKeywordPattern = Regex("(?i)(?:qty|quantity|\\bx\\b|pcs|nos)\\s*[:\\-]?\\s*([0-9]+)")
+    
+    // Table header keywords
+    private val headerKeywords = setOf("item", "price", "qty", "quantity", "total", "amount", "rate", "description")
+
+    // Summary/Footer keywords (lines to skip entirely)
+    private val footerKeywords = setOf(
+        "total", "sub-total", "subtotal", "payable", "grand", "net", "amount due", 
+        "cgst", "sgst", "gst", "tax", "vat", "round", "cash", "card", "change", "balance"
     )
 
-    /**
-     * Parses OCR text from a bill into a list of BillTransactionItem objects
-     * 
-     * @param ocrText Raw text from ML Kit Text Recognition
-     * @return List of BillTransactionItem objects with name, amount, quantity, and description
-     */
+    // Noise keywords (lines containing these should be scrutinized or skipped)
+    private val noiseKeywords = setOf(
+        "date", "time", "invoice", "bill", "tel", "phone", "welcome", "thank", "table", 
+        "waiter", "host", "pax", "receipt", "pincode", "zip", "gstin", "address", 
+        "service", "road", "layout", "lane", "street", "bengaluru", "karnataka", "india"
+    )
+
     fun parseBill(ocrText: String): List<BillTransactionItem> {
         val items = mutableListOf<BillTransactionItem>()
-        val lines = ocrText.lines()
+        val lines = ocrText.lines().map { it.trim() }.filter { it.length > 2 }
         
-        // Extract GST and offers from the entire text
-        val gstInfo = extractGST(ocrText)
-        val offerInfo = extractOffers(ocrText)
+        android.util.Log.d("BillParser", "Total lines after filtering: ${lines.size}")
+        
+        extractBusinessName(lines)
+        android.util.Log.d("BillParser", "Detected business: $detectedBusinessName")
+        
+        var pendingName: String? = null
         
         for (line in lines) {
-            val trimmedLine = line.trim()
-            if (trimmedLine.isEmpty()) continue
+            val lowerLine = line.lowercase()
+            android.util.Log.d("BillParser", "Processing line: $line")
             
-            // Try to extract price from line
-            val priceMatch = pricePattern.find(trimmedLine)
+            // 1. Structural Filtering
+            if (headerKeywords.count { it in lowerLine } >= 2) {
+                android.util.Log.d("BillParser", "Filtered: Header keyword match")
+                continue
+            }
+            if (footerKeywords.any { it in lowerLine }) {
+                android.util.Log.d("BillParser", "Filtered: Footer keyword match")
+                pendingName = null // Reset on footer
+                continue
+            }
+            if (isNoiseLine(line)) {
+                android.util.Log.d("BillParser", "Filtered: Noise line")
+                pendingName = null
+                continue
+            }
+
+            // 2. Extract Prices
+            val priceMatches = pricePattern.findAll(line).toList()
+            android.util.Log.d("BillParser", "Price matches found: ${priceMatches.size}")
             
-            if (priceMatch != null) {
-                val priceText = priceMatch.value.replace("₹", "").replace(",", "")
-                val amount = priceText.toDoubleOrNull()
-                
-                if (amount != null && amount > 0) {
-                    // Extract item name (everything before the price)
-                    val itemText = trimmedLine.substring(0, priceMatch.range.first).trim()
-                    
-                    // Extract quantity from item text
-                    val quantityMatch = quantityPattern.find(itemText)
-                    val quantity = quantityMatch?.groupValues?.get(2) ?: ""
-                    
-                    // Remove quantity from item name for cleaner name
-                    val itemNameWithoutQty = if (quantityMatch != null) {
-                        itemText.substring(0, quantityMatch.range.first).trim()
-                    } else {
-                        itemText
-                    }
-                    
-                    // Filter out common non-item lines
-                    val lowerItemText = itemNameWithoutQty.lowercase()
-                    if (!filterKeywords.any { it in lowerItemText } && itemNameWithoutQty.isNotEmpty()) {
-                        // Clean up item name
-                        val cleanName = cleanItemName(itemNameWithoutQty)
-                        
-                        // Build description with quantity, GST, and offer info
-                        val description = buildDescription(quantity, gstInfo, offerInfo)
-                        
-                        items.add(BillTransactionItem(cleanName, amount, quantity, description))
+            if (priceMatches.isEmpty()) {
+                // No price on this line? This might be a split-line item name.
+                // Only remember it if it doesn't look like a noise line.
+                if (line.split(" ").size >= 2 && !noiseKeywords.any { it in lowerLine }) {
+                    pendingName = line
+                    android.util.Log.d("BillParser", "Set pending name: $pendingName")
+                }
+                continue
+            }
+
+            // Pick the line total (usually the last price)
+            val lineTotalMatch = priceMatches.last()
+            val amountText = lineTotalMatch.groupValues[1].replace(",", "")
+            val amount = amountText.toDoubleOrNull() ?: continue
+            
+            android.util.Log.d("BillParser", "Amount: $amount")
+            
+            // 3. Validation: Reject IDs/Pincodes misread as prices
+            if (isLikelyIdNumber(amountText, amount)) {
+                android.util.Log.d("BillParser", "Filtered: Likely ID number")
+                pendingName = null
+                continue
+            }
+            
+            if (amount <= 5) { // Likely a false positive
+                android.util.Log.d("BillParser", "Filtered: Amount <= 5")
+                pendingName = null
+                continue
+            }
+
+            // 4. Resolve Name and Quantity
+            var itemName = ""
+            var quantity = ""
+            
+            // Everything before the price on the current line
+            val rawNamePart = line.substring(0, lineTotalMatch.range.first).trim()
+            android.util.Log.d("BillParser", "Raw name part: $rawNamePart")
+            
+            if (rawNamePart.length < 3 && pendingName != null) {
+                // If the name part on this line is empty or too short, use the pending name from the previous line
+                itemName = pendingName
+                android.util.Log.d("BillParser", "Using pending name: $itemName")
+            } else {
+                itemName = rawNamePart
+            }
+            
+            // Extract quantity from either current line or prefixes
+            val prefixMatch = standaloneQtyPattern.find(itemName)
+            if (prefixMatch != null) {
+                quantity = prefixMatch.groupValues[1]
+                itemName = itemName.substring(prefixMatch.range.last).trim()
+                android.util.Log.d("BillParser", "Quantity from prefix: $quantity")
+            } else {
+                val qtyKeywordMatch = quantityKeywordPattern.find(line)
+                if (qtyKeywordMatch != null) {
+                    quantity = qtyKeywordMatch.groupValues[1]
+                    android.util.Log.d("BillParser", "Quantity from keyword: $quantity")
+                } else if (priceMatches.size >= 2) {
+                    // Middle column check for quantity
+                    for (m in priceMatches.dropLast(1).reversed()) {
+                        val valStr = m.groupValues[1].replace(",", "")
+                        val value = valStr.toDoubleOrNull() ?: continue
+                        if (value > 0 && value < 50 && !valStr.contains(".")) {
+                            quantity = value.toInt().toString()
+                            android.util.Log.d("BillParser", "Quantity from middle column: $quantity")
+                            break
+                        }
                     }
                 }
             }
+
+            val cleanName = cleanItemName(itemName)
+            android.util.Log.d("BillParser", "Clean name: $cleanName")
+            
+            if (cleanName.isNotEmpty() && !noiseKeywords.any { it == cleanName.lowercase() }) {
+                android.util.Log.d("BillParser", "Adding item: $cleanName, Amount: $amount, Qty: $quantity")
+                items.add(BillTransactionItem(
+                    name = cleanName, 
+                    amount = amount, 
+                    quantity = quantity, 
+                    description = if (quantity.isNotEmpty()) "Quantity: $quantity" else "Bill scan"
+                ))
+            } else {
+                android.util.Log.d("BillParser", "Filtered: Clean name empty or matches noise keyword")
+            }
+            
+            // Reset state
+            pendingName = null
         }
         
+        android.util.Log.d("BillParser", "Total items parsed: ${items.size}")
         return items
     }
-    
-    /**
-     * Extracts GST information from the bill text
-     */
-    private fun extractGST(text: String): String {
-        val gstMatches = taxPattern.findAll(text).toList()
-        if (gstMatches.isNotEmpty()) {
-            return gstMatches.joinToString(", ") { "GST ${it.groupValues[1]}%" }
-        }
-        return ""
-    }
-    
-    /**
-     * Extracts offer/discount information from the bill text
-     */
-    private fun extractOffers(text: String): String {
-        val offerMatches = offerPattern.findAll(text).toList()
-        if (offerMatches.isNotEmpty()) {
-            return offerMatches.joinToString(", ") { "Offer ${it.groupValues[1]}${if (it.value.contains("%")) "%" else ""}" }
-        }
-        return ""
-    }
-    
-    /**
-     * Builds description string with quantity, GST, and offers
-     */
-    private fun buildDescription(quantity: String, gst: String, offer: String): String {
-        val parts = mutableListOf<String>()
+
+    private fun isNoiseLine(line: String): Boolean {
+        val lower = line.lowercase()
+        // Aggressively reject lines that look like address or metadata
+        if (lower.contains("pincode") || lower.contains("inv no") || lower.contains("date:")) return true
+        if (lower.contains("road") || lower.contains("layout") || lower.contains("service rd")) return true
         
-        if (quantity.isNotEmpty()) {
-            parts.add("Qty: $quantity")
-        }
+        // Reject lines that are JUST numbers (could be phone numbers or pincodes)
+        if (line.matches(Regex("^[0-9\\s+\\-]+$")) && line.length > 5) return true
         
-        if (gst.isNotEmpty()) {
-            parts.add(gst)
-        }
-        
-        if (offer.isNotEmpty()) {
-            parts.add(offer)
-        }
-        
-        return if (parts.isNotEmpty()) parts.joinToString(", ") else "Bill scan"
+        return false
     }
 
-    /**
-     * Cleans up item name by removing extra spaces and special characters
-     */
+    private fun isLikelyIdNumber(text: String, value: Double): Boolean {
+        // 6-digit number starting with 5 or 6 (Pincode)
+        if (text.matches(Regex("[56][0-9]{5}"))) return true
+        
+        // Values like 2024, 2025, 2026 (Years)
+        if (value >= 2020.0 && value <= 2030.0 && !text.contains(".")) return true
+        
+        // Likely an invoice number or phone suffix
+        if (value > 5000 && !text.contains(".") && text.length >= 4) {
+             // If we haven't found any items yet, a large integer is probably noise
+             return true
+        }
+        
+        return false
+    }
+
+    private fun extractBusinessName(lines: List<String>) {
+        // Business names are usually in the first 3 lines and are bold/distinct
+        for (i in 0 until minOf(3, lines.size)) {
+            val line = lines[i].trim()
+            val lower = line.lowercase()
+            
+            if (line.length > 3 && 
+                !line.contains(Regex("[0-9]")) && // Names usually don't have numbers
+                !noiseKeywords.any { it in lower } &&
+                headerKeywords.none { it in lower }) {
+                detectedBusinessName = line
+                return
+            }
+        }
+    }
+
     private fun cleanItemName(name: String): String {
-        return name
-            .replace(Regex("[^a-zA-Z0-9\\s]"), "")
+        var cleaned = name
+            .replace(pricePattern, "")
+            .replace(standaloneQtyPattern, "")
+            .replace(Regex("[^a-zA-Z0-9\\s/\\-]"), "")
             .replace(Regex("\\s+"), " ")
             .trim()
-            .capitalize()
-    }
-
-    // Helper function to capitalize first letter
-    private fun String.capitalize(): String {
-        return if (isNotEmpty()) {
-            this[0].uppercaseChar() + substring(1)
-        } else {
-            this
-        }
+        
+        return if (cleaned.isNotEmpty()) {
+            cleaned[0].uppercaseChar() + cleaned.substring(1)
+        } else ""
     }
 }

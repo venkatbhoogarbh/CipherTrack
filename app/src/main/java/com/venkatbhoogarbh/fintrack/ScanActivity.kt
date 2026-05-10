@@ -291,6 +291,7 @@ class ScanActivity : AppCompatActivity() {
         recognizer.process(image)
             .addOnSuccessListener { result ->
                 val ocrText = result.text
+                android.util.Log.d("ScanActivity", "OCR Text: $ocrText")
                 if (ocrText.isNotEmpty()) {
                     parseAndSaveTransactions(ocrText)
                 } else {
@@ -310,6 +311,11 @@ class ScanActivity : AppCompatActivity() {
     private fun parseAndSaveTransactions(ocrText: String) {
         val billParser = BillParser()
         val transactions = billParser.parseBill(ocrText)
+        
+        android.util.Log.d("ScanActivity", "Parsed ${transactions.size} transactions")
+        transactions.forEach {
+            android.util.Log.d("ScanActivity", "Item: ${it.name}, Amount: ${it.amount}, Qty: ${it.quantity}")
+        }
 
         if (transactions.isEmpty()) {
             isScanning = false
@@ -318,41 +324,53 @@ class ScanActivity : AppCompatActivity() {
             return
         }
 
-        // Save transactions to database
         val db = AppDatabase.getInstance(this)
-        
-        // Calculate total amount for parent transaction
-        val totalAmount = transactions.sumOf { it.amount }
-        
-        // Create parent "Food" transaction
-        val parentTransaction = Transaction(
-            date = currentDate,
-            title = "Food",
-            description = "Bill scan - ${transactions.size} items",
-            amount = totalAmount,
-            type = "Spent",
-            parentId = null
-        )
-        val parentId = db.transactionDao().insert(parentTransaction).toInt()
-        
-        // Create child transactions for each bill item
+        val businessName = billParser.detectedBusinessName
         var savedCount = 0
-        for (item in transactions) {
+
+        if (transactions.size == 1) {
+            // Single item: No nesting
+            val item = transactions[0]
             val transaction = Transaction(
                 date = currentDate,
                 title = item.name,
-                description = item.description.ifEmpty { "Bill scan" },
+                description = item.description.ifEmpty { "Bill scan at $businessName" },
                 amount = item.amount,
                 type = "Spent",
-                parentId = parentId
+                parentId = null
             )
             db.transactionDao().insert(transaction)
-            savedCount++
+            savedCount = 1
+        } else {
+            // Multiple items: Nest under business name
+            val totalAmount = transactions.sumOf { it.amount }
+            val parentTransaction = Transaction(
+                date = currentDate,
+                title = businessName,
+                description = "Bill scan - ${transactions.size} items",
+                amount = totalAmount,
+                type = "Spent",
+                parentId = null
+            )
+            val parentId = db.transactionDao().insert(parentTransaction).toInt()
+
+            for (item in transactions) {
+                val transaction = Transaction(
+                    date = currentDate,
+                    title = item.name,
+                    description = item.description.ifEmpty { "Bill scan" },
+                    amount = item.amount,
+                    type = "Spent",
+                    parentId = parentId
+                )
+                db.transactionDao().insert(transaction)
+                savedCount++
+            }
         }
 
         isScanning = false
-        statusText.text = "Scanned $savedCount transactions"
-        Toast.makeText(this, "Saved $savedCount transactions", Toast.LENGTH_SHORT).show()
+        statusText.text = "Scanned $savedCount items"
+        Toast.makeText(this, "Saved $savedCount items from $businessName", Toast.LENGTH_SHORT).show()
 
         // Return to DayActivity after a short delay
         Handler().postDelayed({
