@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -16,6 +17,50 @@ fun DoubleBarChart(
     modifier: Modifier = Modifier,
     isDarkMode: Boolean = false
 ) {
+    // Pre-calculate values outside draw block for performance
+    val maxValue = data.maxOfOrNull { maxOf(it.income, it.expense) } ?: 0.0
+    val maxScaledValue = if (maxValue > 0) maxValue * 1.2 else 1000.0
+    
+    // Cache Paint objects
+    val axisColor = if (isDarkMode) android.graphics.Color.WHITE else android.graphics.Color.GRAY
+    val axisPaint = remember(isDarkMode) {
+        android.graphics.Paint().apply {
+            color = axisColor
+            strokeWidth = 2f
+            style = android.graphics.Paint.Style.STROKE
+        }
+    }
+    
+    val incomeBarPaint = remember {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.parseColor("#00C853")
+            style = android.graphics.Paint.Style.FILL
+        }
+    }
+    
+    val expenseBarPaint = remember {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.parseColor("#FF5252")
+            style = android.graphics.Paint.Style.FILL
+        }
+    }
+    
+    val textPaint = remember(isDarkMode) {
+        android.graphics.Paint().apply {
+            color = if (isDarkMode) android.graphics.Color.WHITE else android.graphics.Color.BLACK
+            textSize = 32f
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+    }
+    
+    val datePaint = remember {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.GRAY
+            textSize = 24f
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+    }
+    
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -27,34 +72,6 @@ fun DoubleBarChart(
         val padding = 40f
         val chartWidth = canvasWidth - (padding * 2)
         val chartHeight = canvasHeight - (padding * 2)
-        
-        // Calculate max value for Y-axis scaling
-        val maxValue = data.maxOfOrNull { maxOf(it.income, it.expense) } ?: 0.0
-        val maxScaledValue = if (maxValue > 0) maxValue * 1.2 else 1000.0
-        
-        // Initialize Paint objects outside draw loop for performance
-        val axisColor = if (isDarkMode) android.graphics.Color.WHITE else android.graphics.Color.GRAY
-        val axisPaint = android.graphics.Paint().apply {
-            color = axisColor
-            strokeWidth = 2f
-            style = android.graphics.Paint.Style.STROKE
-        }
-        
-        val incomeBarPaint = android.graphics.Paint().apply {
-            color = android.graphics.Color.parseColor("#00C853")
-            style = android.graphics.Paint.Style.FILL
-        }
-        
-        val expenseBarPaint = android.graphics.Paint().apply {
-            color = android.graphics.Color.parseColor("#FF5252")
-            style = android.graphics.Paint.Style.FILL
-        }
-        
-        val textPaint = android.graphics.Paint().apply {
-            color = if (isDarkMode) android.graphics.Color.WHITE else android.graphics.Color.BLACK
-            textSize = 32f
-            textAlign = android.graphics.Paint.Align.CENTER
-        }
         
         // Draw Y-axis
         drawContext.canvas.nativeCanvas.drawLine(
@@ -124,11 +141,6 @@ fun DoubleBarChart(
             
             // Draw date below day name
             if (weekData.date.isNotEmpty()) {
-                val datePaint = android.graphics.Paint().apply {
-                    color = android.graphics.Color.GRAY
-                    textSize = 24f
-                    textAlign = android.graphics.Paint.Align.CENTER
-                }
                 drawContext.canvas.nativeCanvas.drawText(
                     weekData.date,
                     groupCenterX,

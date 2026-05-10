@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -19,6 +20,37 @@ fun DonutChart(
     modifier: Modifier = Modifier,
     isDarkMode: Boolean = false
 ) {
+    // Pre-calculate total amount outside draw block
+    val totalAmount = data.sumOf { it.amount }
+    
+    // Cache Paint objects
+    val textColor = if (isDarkMode) android.graphics.Color.WHITE else android.graphics.Color.BLACK
+    val textPaint = remember(isDarkMode) {
+        android.graphics.Paint().apply {
+            color = textColor
+            textSize = 28f
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+    }
+    
+    val legendTextPaint = remember(isDarkMode) {
+        android.graphics.Paint().apply {
+            color = textColor
+            textSize = 24f
+            textAlign = android.graphics.Paint.Align.LEFT
+        }
+    }
+    
+    // Pre-calculate circle paint for each category
+    val circlePaints = remember(data) {
+        data.map { category ->
+            android.graphics.Paint().apply {
+                color = category.color.hashCode()
+                style = android.graphics.Paint.Style.FILL
+            }
+        }
+    }
+    
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -31,23 +63,6 @@ fun DonutChart(
         val centerY = canvasHeight / 2 - 20f
         val outerRadius = minOf(canvasWidth, canvasHeight) / 2 - 40f
         val innerRadius = outerRadius * 0.6f
-        
-        // Calculate total amount
-        val totalAmount = data.sumOf { it.amount }
-        
-        // Initialize Paint objects outside draw loop for performance
-        val textColor = if (isDarkMode) android.graphics.Color.WHITE else android.graphics.Color.BLACK
-        val textPaint = android.graphics.Paint().apply {
-            color = textColor
-            textSize = 28f
-            textAlign = android.graphics.Paint.Align.CENTER
-        }
-        
-        val legendTextPaint = android.graphics.Paint().apply {
-            color = textColor
-            textSize = 24f
-            textAlign = android.graphics.Paint.Align.LEFT
-        }
         
         // Draw donut segments
         var startAngle = -90f
@@ -80,16 +95,11 @@ fun DonutChart(
             val legendItemX = legendX + (index * legendItemWidth)
             
             // Draw color circle
-            val circlePaint = android.graphics.Paint().apply {
-                color = category.color.hashCode()
-                style = android.graphics.Paint.Style.FILL
-            }
-            
             drawContext.canvas.nativeCanvas.drawCircle(
                 legendItemX + 10f,
                 legendY,
                 8f,
-                circlePaint
+                circlePaints[index]
             )
             
             // Draw category name
