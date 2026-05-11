@@ -8,7 +8,6 @@
     <color name="settings_item_background">#2C2C2C</color>
     <color name="settings_text_primary">#FFFFFF</color>
     <color name="settings_icon_tint">#00BCD4</color>
-    <color name="bottom_nav_indicator">#FFFFFF</color>
     <color name="bottom_nav_icon">#B0B0B0</color>
     <color name="bottom_nav_icon_selected">#FFFFFF</color>
 </resources>

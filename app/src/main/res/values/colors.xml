@@ -10,7 +10,6 @@
     <color name="settings_item_background">#FFFFFF</color>
     <color name="settings_text_primary">#212121</color>
     <color name="settings_icon_tint">#00838F</color>
-    <color name="bottom_nav_indicator">#00838F</color>
     <color name="bottom_nav_icon">#757575</color>
     <color name="bottom_nav_icon_selected">#212121</color>
 </resources>

@@ -159,7 +159,6 @@
         android:visibility="invisible">
 
         <TextView
-            android:id="@+id/manualFabLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="12dp"
@@ -193,7 +192,6 @@
         android:visibility="invisible">
 
         <TextView
-            android:id="@+id/speechFabLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="12dp"
@@ -227,7 +225,6 @@
         android:visibility="invisible">
 
         <TextView
-            android:id="@+id/scanFabLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="12dp"
