@@ -18,9 +18,7 @@
         android:orientation="horizontal"
         android:background="@color/bottom_nav_background"
         android:padding="8dp"
-        android:paddingBottom="16dp"
-        android:gravity="center"
-        android:fitsSystemWindows="true">
+        android:gravity="center_horizontal">
 
         <LinearLayout
             android:id="@+id/navHome"

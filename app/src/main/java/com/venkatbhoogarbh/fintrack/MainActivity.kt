@@ -4,12 +4,16 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.Fragment
 
 class MainActivity : AppCompatActivity() {
@@ -18,6 +22,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navReports: LinearLayout
     private lateinit var navAI: LinearLayout
     private lateinit var navSettings: LinearLayout
+    private lateinit var customBottomNav: LinearLayout
     private lateinit var sharedPreferences: SharedPreferences
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,13 +44,25 @@ class MainActivity : AppCompatActivity() {
         navReports = findViewById(R.id.navReports)
         navAI = findViewById(R.id.navAI)
         navSettings = findViewById(R.id.navSettings)
+        customBottomNav = findViewById(R.id.customBottomNav)
         
         setupBottomNavigation()
+        setupWindowInsets()
 
         // Load HomeFragment by default
         if (savedInstanceState == null) {
             loadFragment(HomeFragment())
             selectNavItem(navHome)
+        }
+    }
+
+    private fun setupWindowInsets() {
+        customBottomNav.setOnApplyWindowInsetsListener { view, insets ->
+            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                bottomMargin = systemBars.bottom
+            }
+            insets
         }
     }
 
