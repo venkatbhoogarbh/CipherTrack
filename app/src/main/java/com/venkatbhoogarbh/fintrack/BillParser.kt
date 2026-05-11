@@ -47,134 +47,47 @@ class BillParser {
 
     fun parseBill(textResult: com.google.mlkit.vision.text.Text): List<BillTransactionItem> {
         val items = mutableListOf<BillTransactionItem>()
-        val lines = textResult.text.lines().map { it.trim() }.filter { it.length > 2 }
-        
-        android.util.Log.d("BillParser", "=== PARSE START ===")
-        android.util.Log.d("BillParser", "Total lines: ${lines.size}")
-        android.util.Log.d("BillParser", "Raw OCR text: ${textResult.text}")
-        
-        // Track which lines have been processed to avoid duplicates
-        val processedLines = mutableSetOf<Int>()
-        
-        // Primary pass: Process each line - if it ends with a price, treat as multi-column item
-        for ((index, line) in lines.withIndex()) {
-            val lowerLine = line.lowercase()
-            
-            // Skip lines with bill metadata keywords
-            if (skipKeywords.any { it in lowerLine }) {
-                android.util.Log.d("BillParser", "Skipped (keyword): $line")
-                continue
-            }
-            
-            // Check if line ends with a price (multi-column format)
-            val priceMatch = priceAtEndPattern.find(line)
-            if (priceMatch != null) {
-                val priceText = priceMatch.groupValues[1].replace(",", "")
-                val amount = priceText.toDoubleOrNull()
-                
-                android.util.Log.d("BillParser", "Line $index: '$line' - Price match: $priceText -> $amount")
-                
-                if (amount != null && isValidPrice(amount)) {
-                    val textBeforePrice = line.substring(0, priceMatch.range.first).trim()
-                    android.util.Log.d("BillParser", "  Text before price: '$textBeforePrice'")
-                    
-                    // If there's meaningful text before the price, it's a multi-column item
-                    if (textBeforePrice.isNotEmpty() && !textBeforePrice.matches(Regex("^[\\*\\{\\}\\d]+$"))) {
-                        val quantity = extractQuantity(textBeforePrice)
-                        val cleanName = cleanItemName(textBeforePrice)
-                        android.util.Log.d("BillParser", "  Cleaned name: '$cleanName', Qty: '$quantity', Valid: ${isValidItemName(cleanName)}")
-                        
-                        if (cleanName.length >= 2 && isValidItemName(cleanName)) {
+
+        // ML Kit provides 'textBlocks'. Each block contains 'lines'.
+        // Processing line-by-line is more accurate for matching names to prices.
+        for (block in textResult.textBlocks) {
+            for (line in block.lines) {
+                val lineText = line.text.trim()
+
+                // 1. Skip metadata (Tax, Total, etc.)
+                if (shouldSkipLine(lineText)) continue
+
+                // 2. Search for a price in this specific line
+                val priceMatch = pricePattern.find(lineText)
+
+                if (priceMatch != null) {
+                    // Extract the amount
+                    val amountText = priceMatch.groupValues[1].replace(",", "")
+                    val amount = amountText.toDoubleOrNull() ?: 0.0
+
+                    if (isValidPrice(amount)) {
+                        // Everything before the price is the Item Name
+                        val rawName = lineText.substring(0, priceMatch.range.first).trim()
+                        val cleanName = cleanItemName(rawName)
+
+                        if (cleanName.length >= 2) {
                             items.add(BillTransactionItem(
                                 name = cleanName,
                                 amount = amount,
-                                quantity = quantity,
-                                description = "Bill scan"
+                                description = "Scanned Item"
                             ))
-                            processedLines.add(index)
-                            android.util.Log.d("BillParser", "Multi-column at $index: $cleanName = $amount (Qty: $quantity)")
-                            continue
-                        } else {
-                            android.util.Log.d("BillParser", "Rejected invalid item name: '$cleanName'")
                         }
-                    } else {
-                        android.util.Log.d("BillParser", "  Skipped - no meaningful text before price")
-                    }
-                } else {
-                    android.util.Log.d("BillParser", "  Skipped - invalid price: $amount")
-                }
-            }
-        }
-        
-        // Secondary pass: Handle single-column format (items and prices on separate lines)
-        val itemLines = mutableListOf<Pair<Int, String>>() // (index, text)
-        val priceLines = mutableListOf<Pair<Int, Double>>() // (index, price)
-        
-        for ((index, line) in lines.withIndex()) {
-            if (index in processedLines) continue // Skip already processed lines
-            
-            val lowerLine = line.lowercase()
-            
-            // Skip lines with bill metadata keywords
-            if (skipKeywords.any { it in lowerLine }) {
-                continue
-            }
-            
-            // Check if line is a price (only numbers, possibly with currency symbol)
-            val priceMatch = pricePattern.find(line)
-            if (priceMatch != null) {
-                val priceText = priceMatch.groupValues[1].replace(",", "")
-                val amount = priceText.toDoubleOrNull()
-                
-                if (amount != null && isValidPrice(amount)) {
-                    // Check if the line ONLY contains the price (no text before it)
-                    val textBeforePrice = line.substring(0, priceMatch.range.first).trim()
-                    if (textBeforePrice.isEmpty() || textBeforePrice.matches(Regex("^[\\*\\{\\}]+$"))) {
-                        priceLines.add(Pair(index, amount))
-                        android.util.Log.d("BillParser", "Price line at $index: $amount")
-                        continue
                     }
                 }
             }
-            
-            // Otherwise, it's an item line
-            if (line.length >= 3 && !line.matches(Regex("^\\d+$"))) {
-                itemLines.add(Pair(index, line))
-                android.util.Log.d("BillParser", "Item line at $index: $line")
-            }
         }
-        
-        android.util.Log.d("BillParser", "Single-column - Item lines: ${itemLines.size}, Price lines: ${priceLines.size}")
-        
-        // Sequential one-to-one matching: match items to prices in order
-        val usedPriceIndices = mutableSetOf<Int>()
-        for ((itemIndex, itemText) in itemLines) {
-            // Find the closest unused price line (within 15 lines)
-            val closestPrice = priceLines
-                .filter { it.first !in usedPriceIndices }
-                .minByOrNull { kotlin.math.abs(it.first - itemIndex) }
-            
-            if (closestPrice != null && kotlin.math.abs(closestPrice.first - itemIndex) <= 15) {
-                val quantity = extractQuantity(itemText)
-                val cleanName = cleanItemName(itemText)
-                android.util.Log.d("BillParser", "Attempting match: '$itemText' -> '$cleanName' with ${closestPrice.second} (distance: ${kotlin.math.abs(closestPrice.first - itemIndex)})")
-                if (cleanName.length >= 2 && isValidItemName(cleanName)) {
-                    items.add(BillTransactionItem(
-                        name = cleanName,
-                        amount = closestPrice.second,
-                        quantity = quantity,
-                        description = "Bill scan"
-                    ))
-                    usedPriceIndices.add(closestPrice.first)
-                    android.util.Log.d("BillParser", "Matched single-column: $cleanName with ${closestPrice.second} (Qty: $quantity)")
-                } else {
-                    android.util.Log.d("BillParser", "Rejected invalid item name (single-column): '$cleanName'")
-                }
-            }
-        }
-        
-        android.util.Log.d("BillParser", "Total items: ${items.size}")
         return items
+    }
+
+    // Helper to filter out headers and footers
+    private fun shouldSkipLine(text: String): Boolean {
+        val lower = text.lowercase()
+        return skipKeywords.any { it in lower } || text.length < 3
     }
 
     private fun cleanItemName(name: String): String {

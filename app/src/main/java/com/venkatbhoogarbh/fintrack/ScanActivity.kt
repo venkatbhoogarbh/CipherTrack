@@ -79,19 +79,11 @@ class ScanActivity : AppCompatActivity() {
             if (result.resultCode == RESULT_OK && result.data != null) {
                 val imageUri = result.data?.data
                 if (imageUri != null) {
-                    try {
-                        val inputStream = contentResolver.openInputStream(imageUri)
-                        val bitmap = android.graphics.BitmapFactory.decodeStream(inputStream)
-                        inputStream?.close()
-                        if (bitmap != null) {
-                            performOCR(bitmap)
-                        } else {
-                            Toast.makeText(this, "Failed to load image", Toast.LENGTH_SHORT).show()
-                        }
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                        Toast.makeText(this, "Error loading image", Toast.LENGTH_SHORT).show()
-                    }
+                    // Launch CropActivity instead of direct OCR
+                    val cropIntent = Intent(this, CropActivity::class.java)
+                    cropIntent.putExtra(CropActivity.EXTRA_IMAGE_URI, imageUri.toString())
+                    cropIntent.putExtra(CropActivity.EXTRA_DATE, currentDate)
+                    startActivityForResult(cropIntent, 100)
                 }
             }
         }
@@ -172,6 +164,18 @@ class ScanActivity : AppCompatActivity() {
         } else if (requestCode == STORAGE_PERMISSION_CODE) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 openGallery()
+            }
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 100 && resultCode == RESULT_OK && data != null) {
+            val croppedBitmap = data.getParcelableExtra<Bitmap>("cropped_bitmap")
+            if (croppedBitmap != null) {
+                performOCR(croppedBitmap)
+            } else {
+                Toast.makeText(this, "Failed to get cropped image", Toast.LENGTH_SHORT).show()
             }
         }
     }
