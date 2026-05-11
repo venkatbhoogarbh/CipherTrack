@@ -136,15 +136,11 @@ class DayActivity : AppCompatActivity() {
             // Skip sub-transactions from main list (they'll be shown under parents)
             if (transaction.parentId != null) continue
 
-            // Parent transaction amount: if has children, show sum of children; otherwise show own amount
+            // Parent transaction amount: if has children, show parent amount (which already includes total); otherwise show own amount
             val childrenAmount = childrenAmounts[transaction.id] ?: 0.0
             val hasChildren = transactionList.any { it.parentId == transaction.id }
-            val displayAmount = if (hasChildren) childrenAmount else transaction.amount
-            val displayType = if (hasChildren) {
-                if (childrenAmount >= 0) "Earn" else "Spent"
-            } else {
-                transaction.type
-            }
+            val displayAmount = if (hasChildren) transaction.amount else transaction.amount
+            val displayType = transaction.type
 
             if (displayType == "Earn") {
                 total += displayAmount
@@ -425,6 +421,9 @@ class DayActivity : AppCompatActivity() {
     }
 
     private fun showEditDialog(transaction: Transaction) {
+        val db = AppDatabase.getInstance(this)
+        val transactionList = db.transactionDao().getAll()
+        val hasChildren = transactionList.any { it.parentId == transaction.id }
 
         val layout = LinearLayout(this)
         layout.orientation = LinearLayout.VERTICAL
@@ -456,6 +455,12 @@ class DayActivity : AppCompatActivity() {
         amountInput.setText(transaction.amount.toString())
         amountInputLayout.addView(amountInput)
 
+        // Disable amount input if this is a parent transaction
+        if (hasChildren) {
+            amountInput.isEnabled = false
+            amountInputLayout.alpha = 0.5f
+        }
+
         // Transaction type selector
         val typeLabel = TextView(this)
         typeLabel.text = "\nTransaction Type"
@@ -483,6 +488,13 @@ class DayActivity : AppCompatActivity() {
 
         segmentedButtonGroup.addView(spentButton)
         segmentedButtonGroup.addView(earnButton)
+
+        // Disable type selector if this is a parent transaction
+        if (hasChildren) {
+            spentButton.isEnabled = false
+            earnButton.isEnabled = false
+            segmentedButtonGroup.alpha = 0.5f
+        }
 
         // Set teal color for selected state
         val tealColor = ContextCompat.getColor(this, R.color.transaction_text_primary)
@@ -535,8 +547,8 @@ class DayActivity : AppCompatActivity() {
 
                 val newTitle = titleInput.text.toString()
                 val newDescription = descriptionInput.text.toString()
-                val newAmount = amountInput.text.toString().toDoubleOrNull()
-                val newType = if (segmentedButtonGroup.checkedButtonId == earnButton.id) "Earn" else "Spent"
+                val newAmount = if (hasChildren) transaction.amount else amountInput.text.toString().toDoubleOrNull()
+                val newType = if (hasChildren) transaction.type else if (segmentedButtonGroup.checkedButtonId == earnButton.id) "Earn" else "Spent"
 
                 if (newTitle.isNotEmpty() && newAmount != null) {
                     val db = AppDatabase.getInstance(this)

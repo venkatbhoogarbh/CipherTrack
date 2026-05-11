@@ -3,14 +3,21 @@ package com.venkatbhoogarbh.CipherTrack
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Bundle
+import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
-import com.google.android.material.bottomnavigation.BottomNavigationView
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var bottomNavigation: BottomNavigationView
+    private lateinit var navHome: LinearLayout
+    private lateinit var navReports: LinearLayout
+    private lateinit var navAI: LinearLayout
+    private lateinit var navSettings: LinearLayout
     private lateinit var sharedPreferences: SharedPreferences
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,37 +35,85 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         supportActionBar?.hide()
 
-        bottomNavigation = findViewById(R.id.bottomNavigation)
+        navHome = findViewById(R.id.navHome)
+        navReports = findViewById(R.id.navReports)
+        navAI = findViewById(R.id.navAI)
+        navSettings = findViewById(R.id.navSettings)
+        
         setupBottomNavigation()
 
         // Load HomeFragment by default
         if (savedInstanceState == null) {
             loadFragment(HomeFragment())
-            bottomNavigation.selectedItemId = R.id.bottom_nav_home
+            selectNavItem(navHome)
         }
     }
 
     private fun setupBottomNavigation() {
-        bottomNavigation.setOnItemSelectedListener { item ->
-            when (item.itemId) {
-                R.id.bottom_nav_home -> {
-                    loadFragment(HomeFragment())
-                    true
-                }
-                R.id.bottom_nav_reports -> {
-                    loadFragment(ReportsFragment())
-                    true
-                }
-                R.id.bottom_nav_ai -> {
-                    loadFragment(ComingSoonFragment())
-                    true
-                }
-                R.id.bottom_nav_settings -> {
-                    loadFragment(SettingsFragment())
-                    true
-                }
-                else -> false
-            }
+        navHome.setOnClickListener {
+            loadFragment(HomeFragment())
+            selectNavItem(navHome)
+        }
+
+        navReports.setOnClickListener {
+            loadFragment(ReportsFragment())
+            selectNavItem(navReports)
+        }
+
+        navAI.setOnClickListener {
+            loadFragment(ComingSoonFragment())
+            selectNavItem(navAI)
+        }
+
+        navSettings.setOnClickListener {
+            loadFragment(SettingsFragment())
+            selectNavItem(navSettings)
+        }
+    }
+
+    private fun selectNavItem(selectedNav: LinearLayout) {
+        // Reset all navigation items to unselected color
+        resetNavItems()
+        
+        // Set selected item to selected color
+        val iconId = when (selectedNav.id) {
+            R.id.navHome -> R.id.navHomeIcon
+            R.id.navReports -> R.id.navReportsIcon
+            R.id.navAI -> R.id.navAIIcon
+            R.id.navSettings -> R.id.navSettingsIcon
+            else -> return
+        }
+        
+        val labelId = when (selectedNav.id) {
+            R.id.navHome -> R.id.navHomeLabel
+            R.id.navReports -> R.id.navReportsLabel
+            R.id.navAI -> R.id.navAILabel
+            R.id.navSettings -> R.id.navSettingsLabel
+            else -> return
+        }
+        
+        val iconView = findViewById<ImageView>(iconId)
+        val labelView = findViewById<TextView>(labelId)
+        
+        // Set selected color (teal)
+        val selectedColor = ContextCompat.getColor(this, R.color.transaction_text_primary)
+        iconView.setColorFilter(selectedColor)
+        labelView.setTextColor(selectedColor)
+    }
+
+    private fun resetNavItems() {
+        // Reset all icons and labels to unselected color (gray)
+        val unselectedColor = ContextCompat.getColor(this, android.R.color.darker_gray)
+        
+        val icons = listOf(R.id.navHomeIcon, R.id.navReportsIcon, R.id.navAIIcon, R.id.navSettingsIcon)
+        val labels = listOf(R.id.navHomeLabel, R.id.navReportsLabel, R.id.navAILabel, R.id.navSettingsLabel)
+        
+        icons.forEach { id ->
+            findViewById<ImageView>(id)?.setColorFilter(unselectedColor)
+        }
+        
+        labels.forEach { id ->
+            findViewById<TextView>(id)?.setTextColor(unselectedColor)
         }
     }
 

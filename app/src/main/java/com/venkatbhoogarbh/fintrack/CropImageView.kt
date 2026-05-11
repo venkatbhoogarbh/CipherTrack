@@ -1,7 +1,9 @@
 package com.venkatbhoogarbh.CipherTrack
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.util.AttributeSet
@@ -160,4 +162,42 @@ class CropImageView @JvmOverloads constructor(
     }
 
     fun getCropRect(): Rect? = cropRect
+
+    fun getCropRectInBitmap(): Rect? {
+        val rect = cropRect ?: return null
+        val drawable = drawable ?: return null
+        
+        val matrix = Matrix()
+        imageMatrix.invert(matrix)
+        
+        val pts = floatArrayOf(
+            rect.left.toFloat(), rect.top.toFloat(),
+            rect.right.toFloat(), rect.bottom.toFloat()
+        )
+        matrix.mapPoints(pts)
+        
+        // Ensure values are in order and within bitmap bounds
+        val left = minOf(pts[0], pts[2]).toInt().coerceIn(0, drawable.intrinsicWidth)
+        val top = minOf(pts[1], pts[3]).toInt().coerceIn(0, drawable.intrinsicHeight)
+        val right = maxOf(pts[0], pts[2]).toInt().coerceIn(0, drawable.intrinsicWidth)
+        val bottom = maxOf(pts[1], pts[3]).toInt().coerceIn(0, drawable.intrinsicHeight)
+        
+        return Rect(left, top, right, bottom)
+    }
+
+    override fun setImageBitmap(bm: android.graphics.Bitmap?) {
+        super.setImageBitmap(bm)
+        // Initialize crop rect to 80% of view size after layout
+        post {
+            if (width > 0 && height > 0) {
+                cropRect = Rect(
+                    (width * 0.1).toInt(), 
+                    (height * 0.1).toInt(), 
+                    (width * 0.9).toInt(), 
+                    (height * 0.9).toInt()
+                )
+                invalidate()
+            }
+        }
+    }
 }

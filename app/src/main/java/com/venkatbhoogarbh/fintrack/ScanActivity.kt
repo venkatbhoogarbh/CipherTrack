@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.*
 import android.net.Uri
@@ -43,6 +44,7 @@ class ScanActivity : AppCompatActivity() {
     private var backgroundThread: HandlerThread? = null
     private var isScanning = false
     private lateinit var galleryPickerLauncher: ActivityResultLauncher<Intent>
+    private lateinit var cropActivityLauncher: ActivityResultLauncher<Intent>
 
     companion object {
         private const val CAMERA_PERMISSION_CODE = 2
@@ -74,6 +76,29 @@ class ScanActivity : AppCompatActivity() {
             openGallery()
         }
 
+        // Launcher for CropActivity
+        cropActivityLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK && result.data != null) {
+                val croppedUriString = result.data?.getStringExtra("cropped_uri")
+                if (croppedUriString != null) {
+                    try {
+                        val inputStream = contentResolver.openInputStream(Uri.parse(croppedUriString))
+                        val croppedBitmap = BitmapFactory.decodeStream(inputStream)
+                        inputStream?.close()
+                        if (croppedBitmap != null) {
+                            performOCR(croppedBitmap)
+                        } else {
+                            Toast.makeText(this, "Failed to decode cropped image", Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                        Toast.makeText(this, "Error loading cropped image", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            isScanning = false
+        }
+
         // Initialize gallery picker launcher
         galleryPickerLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == RESULT_OK && result.data != null) {
@@ -83,7 +108,7 @@ class ScanActivity : AppCompatActivity() {
                     val cropIntent = Intent(this, CropActivity::class.java)
                     cropIntent.putExtra(CropActivity.EXTRA_IMAGE_URI, imageUri.toString())
                     cropIntent.putExtra(CropActivity.EXTRA_DATE, currentDate)
-                    startActivityForResult(cropIntent, 100)
+                    cropActivityLauncher.launch(cropIntent)
                 }
             }
         }
@@ -286,6 +311,9 @@ class ScanActivity : AppCompatActivity() {
     private fun performOCR(bitmap: Bitmap) {
         statusText.text = "Scanning bill..."
         
+        // Log bitmap info
+        android.util.Log.d("ScanActivity", "Bitmap for OCR: ${bitmap.width}x${bitmap.height}, config: ${bitmap.config}")
+        
         // Preprocess image for better OCR
         val processedBitmap = preprocessImage(bitmap)
         
@@ -295,7 +323,7 @@ class ScanActivity : AppCompatActivity() {
         recognizer.process(image)
             .addOnSuccessListener { result ->
                 val ocrText = result.text
-                android.util.Log.d("ScanActivity", "OCR Text: $ocrText")
+                android.util.Log.d("ScanActivity", "OCR RAW RESULT:\n$ocrText")
                 
                 if (ocrText.isNotEmpty()) {
                     parseAndSaveTransactions(result)
@@ -315,7 +343,8 @@ class ScanActivity : AppCompatActivity() {
 
     private fun parseAndSaveTransactions(textResult: com.google.mlkit.vision.text.Text) {
         val billParser = BillParser()
-        val transactions = billParser.parseBill(textResult)
+        // Pass the entire ML Kit result object to the parser for spatial analysis
+        val transactions = billParser.parseSpatialBill(textResult)
         
         android.util.Log.d("ScanActivity", "Parsed ${transactions.size} transactions")
         transactions.forEach {
