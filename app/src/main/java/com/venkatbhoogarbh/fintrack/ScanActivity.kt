@@ -292,8 +292,9 @@ class ScanActivity : AppCompatActivity() {
             .addOnSuccessListener { result ->
                 val ocrText = result.text
                 android.util.Log.d("ScanActivity", "OCR Text: $ocrText")
+                
                 if (ocrText.isNotEmpty()) {
-                    parseAndSaveTransactions(ocrText)
+                    parseAndSaveTransactions(result)
                 } else {
                     isScanning = false
                     statusText.text = "No text detected. Try again."
@@ -308,13 +309,13 @@ class ScanActivity : AppCompatActivity() {
             }
     }
 
-    private fun parseAndSaveTransactions(ocrText: String) {
+    private fun parseAndSaveTransactions(textResult: com.google.mlkit.vision.text.Text) {
         val billParser = BillParser()
-        val transactions = billParser.parseBill(ocrText)
+        val transactions = billParser.parseBill(textResult)
         
         android.util.Log.d("ScanActivity", "Parsed ${transactions.size} transactions")
         transactions.forEach {
-            android.util.Log.d("ScanActivity", "Item: ${it.name}, Amount: ${it.amount}, Qty: ${it.quantity}")
+            android.util.Log.d("ScanActivity", "Item: ${it.name}, Amount: ${it.amount}")
         }
 
         if (transactions.isEmpty()) {
