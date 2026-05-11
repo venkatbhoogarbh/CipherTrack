@@ -1,5 +1,7 @@
 package com.venkatbhoogarbh.CipherTrack
 
+import com.google.mlkit.vision.text.Text
+
 /**
  * Data class representing a parsed transaction item from bill scanning
  */
@@ -11,216 +13,178 @@ data class BillTransactionItem(
 )
 
 /**
- * BillParser - Parser for multi-column bills where items and prices are on different lines
+ * BillParser - Advanced spatial-aware parser that handles multi-column OCR results.
  */
 class BillParser {
-
 
     var detectedBusinessName: String = "Bill Scan"
         private set
 
-    // Matches price formats: supports decimals or integers, handles commas and currencies
     private val pricePattern = Regex("(?:₹|Rs\\.?|INR|€|\\$|EUR)?\\s*([0-9,]+(?:\\.[0-9]{1,2})?)")
-    
-    // Matches prices at the end of a line (for multi-column bills)
-    private val priceAtEndPattern = Regex("(?:₹|Rs\\.?|INR|€|\\$|EUR)?\\s*([0-9,]+(?:\\.[0-9]{1,2})?)\\s*$")
-    
-    // Matches quantity patterns (e.g., "2x", "Qty: 2", "2 pcs") - more specific to avoid false matches
-    private val quantityPattern = Regex("(?:qty|quantity)\\s*[:\\-]?\\s*(\\d+)|(\\d+)\\s*[×x]\\s*(?!\\d)|(\\d+)\\s*(?:pcs|pc|piece|items|nos)", RegexOption.IGNORE_CASE)
-    
-    // Matches item codes/SKUs (to ignore)
-    private val itemCodePattern = Regex("^[A-Z]{2,}\\d{4,}$|^[0-9]{6,}$")
-    
-    // Keywords to skip (bill metadata, not actual items)
-    private val skipKeywords = setOf(
-        "gst", "cgst", "sgst", "vat", "tax", "total", "subtotal", "sub-total",
-        "grand", "net", "payable", "due", "balance", "cash", "card", "change",
-        "invoice", "inv", "bill", "receipt", "date", "time", "table", "pax",
-        "round", "off", "discount", "offer", "service", "charge", "fee", "qty", "quantity",
-        "price", "amount", "rate", "item", "description", "save", "paper", "nature",
-        "thank", "you", "visit", "again", "eco", "friendly", "green", "environment",
-        "no", "refund", "exchange", "terms", "conditions", "footer", "header",
-        "name", "road", "layout", "bengaluru", "karnataka", "palace", "hotel",
-        "restaurant", "cafe", "kitchen", "bar", "lounge", "court", "house",
-        "service", "street", "area", "colony", "nagar", "main", "cross","time"
-    )
+    private val headerKeywords = setOf("item", "price", "qty", "quantity", "total", "amount", "rate", "description")
+    private val footerKeywords = setOf("total", "sub-total", "subtotal", "payable", "grand", "net", "amount due", "cgst", "sgst", "gst", "tax", "vat")
+    private val noiseKeywords = setOf("date", "time", "invoice", "bill", "tel", "phone", "welcome", "pincode", "zip", "address")
 
-    fun parseBill(textResult: com.google.mlkit.vision.text.Text): List<BillTransactionItem> {
-        val items = mutableListOf<BillTransactionItem>()
-
-        // ML Kit provides 'textBlocks'. Each block contains 'lines'.
-        // Processing line-by-line is more accurate for matching names to prices.
+    /**
+     * Main entry point for ML Kit Text objects. 
+     * Groups text by Y-coordinate to reconstruct horizontal lines.
+     */
+    fun parseSpatialBill(textResult: Text): List<BillTransactionItem> {
+        val allLines = mutableListOf<Text.Line>()
         for (block in textResult.textBlocks) {
-            for (line in block.lines) {
-                val lineText = line.text.trim()
+            allLines.addAll(block.lines)
+        }
 
-                // 1. Skip metadata (Tax, Total, etc.)
-                if (shouldSkipLine(lineText)) continue
+        if (allLines.isEmpty()) return emptyList()
 
-                // 2. Search for a price in this specific line
-                val priceMatch = pricePattern.find(lineText)
+        // 1. Group lines into "rows" based on their vertical (top) coordinate
+        // We use a small threshold (15-20 pixels) to account for slight skews
+        val rowThreshold = 20
+        val rows = mutableListOf<MutableList<Text.Line>>()
+        
+        // Sort lines by their top coordinate first
+        val sortedLines = allLines.sortedBy { it.boundingBox?.top ?: 0 }
 
-                if (priceMatch != null) {
-                    // Extract the amount
-                    val amountText = priceMatch.groupValues[1].replace(",", "")
-                    val amount = amountText.toDoubleOrNull() ?: 0.0
-
-                    if (isValidPrice(amount)) {
-                        // Everything before the price is the Item Name
-                        val rawName = lineText.substring(0, priceMatch.range.first).trim()
-                        val cleanName = cleanItemName(rawName)
-
-                        if (cleanName.length >= 2) {
-                            items.add(BillTransactionItem(
-                                name = cleanName,
-                                amount = amount,
-                                description = "Scanned Item"
-                            ))
-                        }
-                    }
+        for (line in sortedLines) {
+            val top = line.boundingBox?.top ?: 0
+            var addedToRow = false
+            
+            for (row in rows) {
+                val rowTop = row[0].boundingBox?.top ?: 0
+                if (kotlin.math.abs(top - rowTop) < rowThreshold) {
+                    row.add(line)
+                    addedToRow = true
+                    break
                 }
+            }
+            
+            if (!addedToRow) {
+                rows.add(mutableListOf(line))
+            }
+        }
+
+        // 2. Reconstruct strings for each row by sorting elements horizontally (left to right)
+        val reconstructedLines = rows.map { row ->
+            row.sortedBy { it.boundingBox?.left ?: 0 }
+                .joinToString(" ") { it.text }
+        }
+
+        android.util.Log.d("BillParser", "Reconstructed Spatial Lines:\n${reconstructedLines.joinToString("\n")}")
+
+        // 3. Extract business name (usually at the very top)
+        extractBusinessName(reconstructedLines)
+
+        // 4. Pass the reconstructed lines to the existing token-based logic
+        return parseReconstructedLines(reconstructedLines)
+    }
+
+    private fun parseReconstructedLines(lines: List<String>): List<BillTransactionItem> {
+        val items = mutableListOf<BillTransactionItem>()
+        
+        // Use existing block detection on reconstructed lines
+        var startIndex = findItemBlockStart(lines)
+        var endIndex = findItemBlockEnd(lines, startIndex)
+        
+        if (endIndex - startIndex < 0) {
+            startIndex = 0
+            endIndex = lines.size - 1
+        }
+
+        for (i in startIndex..endIndex) {
+            if (i !in lines.indices) continue
+            val line = lines[i]
+            val lowerLine = line.lowercase()
+
+            // Filtering
+            if (headerKeywords.count { it in lowerLine } >= 2) continue
+            if (isNoiseLine(line)) continue
+            if (line.matches(Regex("^[\\s\\-_=*\\.+]{3,}$"))) continue
+
+            // Token Analysis
+            val tokens = line.split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val priceTokens = tokens.filter { token ->
+                token.any { it.isDigit() } && (
+                    token.contains(Regex("\\d+[.,]\\d{2}")) || 
+                    token.contains(Regex("[₹€$]")) ||
+                    token.replace(Regex("[^0-9]"), "").length >= 3
+                )
+            }
+
+            if (priceTokens.isEmpty()) continue
+
+            // Amount (Last price token)
+            val lastPriceToken = priceTokens.last()
+            val amountText = lastPriceToken.replace(Regex("[^0-9.]"), "").replace(",", ".")
+            val amount = amountText.toDoubleOrNull() ?: continue
+
+            if (amount <= 1.0) continue
+
+            // Quantity (First small integer)
+            val qtyToken = tokens.find { token ->
+                token != lastPriceToken && 
+                token.matches(Regex("^\\d{1,2}$")) && 
+                token.toIntOrNull()?.let { it in 1..99 } == true
+            } ?: ""
+
+            // Name
+            val nameParts = tokens.filter { it != lastPriceToken && it != qtyToken }
+            val cleanName = cleanItemName(nameParts.joinToString(" "))
+
+            if (cleanName.length >= 2) {
+                items.add(BillTransactionItem(
+                    name = cleanName,
+                    amount = amount,
+                    quantity = qtyToken,
+                    description = if (qtyToken.isNotEmpty()) "Quantity: $qtyToken" else "Bill scan"
+                ))
             }
         }
         return items
     }
 
-    // Helper to filter out headers and footers
-    private fun shouldSkipLine(text: String): Boolean {
-        val lower = text.lowercase()
-        return skipKeywords.any { it in lower } || text.length < 3
+    private fun findItemBlockStart(lines: List<String>): Int {
+        for (i in lines.indices) {
+            val line = lines[i].lowercase()
+            if (line.matches(Regex("^[\\s\\-_=*\\.+]{3,}$"))) return i + 1
+            if (headerKeywords.count { it in line } >= 2) return i + 1
+        }
+        return 0
+    }
+
+    private fun findItemBlockEnd(lines: List<String>, start: Int): Int {
+        for (i in start until lines.size) {
+            val lower = lines[i].lowercase()
+            if (footerKeywords.any { it in lower }) return i - 1
+            if (lower.contains("total") || lower.contains("payable")) return i - 1
+        }
+        return lines.size - 1
+    }
+
+    private fun isNoiseLine(line: String): Boolean {
+        val lower = line.lowercase()
+        if (lower.contains("pincode") || lower.contains("date:")) return true
+        if (line.matches(Regex("^[0-9\\s+\\-]+$")) && line.length > 5) return true
+        return false
+    }
+
+    private fun extractBusinessName(lines: List<String>) {
+        for (i in 0 until minOf(3, lines.size)) {
+            val line = lines[i].trim()
+            if (line.length > 3 && !line.contains(Regex("[0-9]")) && 
+                !noiseKeywords.any { it in line.lowercase() } &&
+                headerKeywords.none { it in line.lowercase() }) {
+                detectedBusinessName = line
+                return
+            }
+        }
     }
 
     private fun cleanItemName(name: String): String {
-        var cleaned = name
+        val cleaned = name
             .replace(pricePattern, "")
-            .replace(quantityPattern, "") // Remove quantity patterns
-            .replace(Regex("[^a-zA-Z0-9\\s/\\-\\.]", RegexOption.IGNORE_CASE), "") // Allow letters, numbers, spaces, /, -, .
+            .replace(Regex("[^a-zA-Z0-9\\s/\\-]"), "")
             .replace(Regex("\\s+"), " ")
             .trim()
-        
-        return if (cleaned.isNotEmpty()) {
-            cleaned[0].uppercaseChar() + cleaned.substring(1)
-        } else ""
-    }
-
-    private fun extractQuantity(name: String): String {
-        val match = quantityPattern.find(name)
-        return if (match != null) {
-            match.groupValues[1]
-        } else ""
-    }
-
-    private fun isValidPrice(amount: Double): Boolean {
-        // Price should be reasonable: between ₹5 and ₹50,000
-        return amount in 5.0..50000.0
-    }
-
-    private fun isValidItemName(name: String): Boolean {
-        val lowerName = name.lowercase()
-        
-        // Reject if it's too short or just numbers
-        if (name.length < 3 || name.matches(Regex("^\\d+$"))) return false
-        
-        // Reject if it matches item code pattern (SKUs, codes)
-        if (itemCodePattern.matches(name)) return false
-        
-        // Reject if it contains skip keywords
-        if (skipKeywords.any { it in lowerName }) return false
-        
-        // Reject if it's all uppercase (likely a header/slogan) - unless it's very short
-        if (name == name.uppercase() && name.length > 8) return false
-        
-        // Reject if it's a common phrase that's not a product
-        val invalidPatterns = listOf(
-            Regex("^save\\s+.+", RegexOption.IGNORE_CASE),
-            Regex("^thank\\s+.+", RegexOption.IGNORE_CASE),
-            Regex("^please\\s+.+", RegexOption.IGNORE_CASE),
-            Regex("^visit\\s+.+", RegexOption.IGNORE_CASE),
-            Regex("^eco\\s+.+", RegexOption.IGNORE_CASE),
-            Regex("^green\\s+.+", RegexOption.IGNORE_CASE),
-            Regex("^no\\s+.+", RegexOption.IGNORE_CASE),
-            Regex("^tel\\s*", RegexOption.IGNORE_CASE),
-            Regex("^www\\.", RegexOption.IGNORE_CASE),
-            Regex("^http", RegexOption.IGNORE_CASE),
-            Regex("^@", RegexOption.IGNORE_CASE),
-            Regex("^[\\d\\s.-]+$"), // Only numbers, spaces, dots, dashes
-            Regex("^[A-Z][a-z]+\\s+[A-Z][a-z]+$"), // Likely a person's name (First Last)
-            Regex("^[A-Z][a-z]+\\s+[A-Z][a-z]+\\s+[A-Z][a-z]+$"), // Full name
-            Regex("^[A-Z][a-z]+\\s+\\d{6}$"), // Name + PIN code
-            Regex("^[A-Z][a-z]+\\s+[Rr]d"), // Road
-            Regex("^[A-Z][a-z]+\\s+[Ll]ayout"), // Layout
-            Regex("^[A-Z][a-z]+\\s+[Aa]rea"), // Area
-            Regex("^[A-Z][a-z]+\\s+[Nn]agar"), // Nagar
-            Regex("^[A-Z][a-z]+\\s+[Cc]olony"), // Colony
-            Regex("^[A-Z][a-z]+\\s+[Ss]treet"), // Street
-            Regex("^[A-Z][a-z]+\\s+[Mm]ain"), // Main
-            Regex("^[A-Z][a-z]+\\s+[Cc]ross"), // Cross
-            Regex("^[A-Z][a-z]+\\s+[Pp]alace"), // Palace (business name)
-            Regex("^[A-Z][a-z]+\\s+[Hh]otel"), // Hotel
-            Regex("^[A-Z][a-z]+\\s+[Rr]estaurant"), // Restaurant
-            Regex("^[A-Z][a-z]+\\s+[Cc]afe"), // Cafe
-            Regex("^name\\s*:"), // Name: field
-            Regex("^\\w+\\s*,\\s*\\w+.*") // Address format (City, State)
-        )
-        
-        if (invalidPatterns.any { it.matches(name) }) return false
-        
-        // Reject if it looks like a phone number, email, or URL
-        if (name.matches(Regex(".*\\d{10,}.*")) && name.length < 15) return false // Phone number
-        if (name.contains("@") && name.contains(".")) return false // Email
-        if (name.contains("www.") || name.contains(".com") || name.contains(".in")) return false // URL
-        
-        // Accept if it has at least one letter (including Unicode letters)
-        val hasLetter = name.any { it.isLetter() }
-        if (!hasLetter) return false
-        
-        // Accept if it's a reasonable length (2-50 chars)
-        if (name.length > 50) return false
-        
-        // Accept if it doesn't have too many special characters (be more lenient with Unicode)
-        val specialCharCount = name.count { !it.isLetterOrDigit() && !it.isWhitespace() }
-        if (specialCharCount > 5) return false
-        
-        // Food-related validation: item should contain food-related words (soft validation)
-        val foodKeywords = listOf(
-            "chicken", "mutton", "biryani", "roti", "naan", "rice", "curry",
-            "paneer", "dal", "sambar", "rasam", "idli", "dosa", "vada", "uttapam",
-            "chilly", "chili", "pepper", "masala", "butter", "ghee", "fish", "prawn",
-            "egg", "milk", "cheese", "bread", "bun", "cake", "pastry", "cookie",
-            "burger", "pizza", "pasta", "noodle", "soup", "salad", "sandwich",
-            "fry", "roast", "grill", "tandoori", "tikka", "kebab",
-            "veg", "non-veg", "meal", "thali", "platter", "combo", "set",
-            "juice", "shake", "smoothie", "coffee", "tea", "soda", "water",
-            "ice", "cream", "chocolate", "sweet", "dessert", "fruit", "vegetable"
-        )
-        
-        val hasFoodKeyword = foodKeywords.any { it in lowerName }
-        val words = name.split(Regex("\\s+"))
-        
-        // Multi-word items: prefer food keywords, but allow if not obviously non-food
-        if (words.size > 1) {
-            if (!hasFoodKeyword) {
-                // Multi-word without food keywords - check if it's clearly not food
-                android.util.Log.d("BillParser", "Multi-word without food keyword: $name - allowing but logging")
-                // Don't reject, just log - let other validations handle it
-            }
-        }
-        
-        // Single-word items: allow if they're not obviously names/addresses
-        if (words.size == 1) {
-            val word = words[0]
-            // Reject if it's a common place/business name
-            val placeNames = setOf("palace", "hotel", "restaurant", "cafe", "kitchen", "bar", "lounge", "court", "house")
-            if (word.lowercase() in placeNames) return false
-            // Reject if it's a person's name (starts with capital, no numbers, reasonable length)
-            // But allow if it has food-like characteristics or is reasonably long
-            if (word.matches(Regex("^[A-Z][a-z]+$")) && word.length >= 3 && word.length <= 8 && !hasFoodKeyword) {
-                // Short capitalized word without food keyword - likely a name
-                android.util.Log.d("BillParser", "Rejecting suspicious single word (likely name): $word")
-                return false
-            }
-        }
-        
-        return true
+        return if (cleaned.isNotEmpty()) cleaned[0].uppercaseChar() + cleaned.substring(1) else ""
     }
 }
