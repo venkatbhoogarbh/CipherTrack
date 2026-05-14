@@ -13,9 +13,15 @@ import androidx.room.Index
             parentColumns = ["id"],
             childColumns = ["parentId"],
             onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = Category::class,
+            parentColumns = ["id"],
+            childColumns = ["categoryId"],
+            onDelete = ForeignKey.RESTRICT
         )
     ],
-    indices = [Index("parentId")]
+    indices = [Index("parentId"), Index("categoryId")]
 )
 data class Transaction(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
@@ -24,5 +30,6 @@ data class Transaction(
     var description: String,
     var amount: Double,
     var type: String,
+    var categoryId: Int? = null,
     var parentId: Int? = null
 )
