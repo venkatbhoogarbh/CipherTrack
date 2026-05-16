@@ -10,14 +10,22 @@ import android.widget.Toast
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class AddTransactionActivity : AppCompatActivity() {
 
     private lateinit var btnEarn: Button
     private lateinit var btnSpent: Button
     private lateinit var btnSave: Button
+    private lateinit var categoryChipGroup: com.google.android.material.chip.ChipGroup
+    private lateinit var categorySection: android.view.View
 
     private var selectedType: String? = null
+    private var selectedCategoryId: Int? = null
+    private var allCategories: List<Category> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,14 +36,19 @@ class AddTransactionActivity : AppCompatActivity() {
         val titleInput = findViewById<EditText>(R.id.titleInput)
         val descriptionInput = findViewById<EditText>(R.id.descriptionInput)
         val amountInput = findViewById<EditText>(R.id.amountInput)
+        categoryChipGroup = findViewById(R.id.categoryChipGroup)
+        categorySection = findViewById(R.id.categorySection)
 
         btnEarn = findViewById(R.id.earnButton)
         btnSpent = findViewById(R.id.spentButton)
         btnSave = findViewById(R.id.saveButton)
 
+        // Load categories and initialize default categories if needed
+        loadCategoriesAndInitialize()
+
         // Set initial colors
-        btnEarn.setBackgroundColor(Color.parseColor("#0CA3AA"))
-        btnSpent.setBackgroundColor(Color.parseColor("#0CA3AA"))
+        btnEarn.setBackgroundColor(Color.parseColor("#2A2D4A"))
+        btnSpent.setBackgroundColor(Color.parseColor("#2A2D4A"))
 
         btnEarn.setOnClickListener {
             selectType("Earn")
@@ -57,48 +70,123 @@ class AddTransactionActivity : AppCompatActivity() {
 
     private fun selectType(type: String) {
         selectedType = type
+        categorySection.visibility = android.view.View.VISIBLE
 
         if (type == "Earn") {
-            btnEarn.setBackgroundColor(Color.parseColor("#00838F"))
-            btnSpent.setBackgroundColor(Color.parseColor("#0CA3AA"))
+            btnEarn.setBackgroundColor(Color.parseColor("#E57373"))
+            btnSpent.setBackgroundColor(Color.parseColor("#2A2D4A"))
+            populateCategoryChips(CategoryType.INCOME)
         } else {
-            btnEarn.setBackgroundColor(Color.parseColor("#0CA3AA"))
-            btnSpent.setBackgroundColor(Color.parseColor("#00838F"))
+            btnEarn.setBackgroundColor(Color.parseColor("#2A2D4A"))
+            btnSpent.setBackgroundColor(Color.parseColor("#E57373"))
+            populateCategoryChips(CategoryType.EXPENSE)
         }
 
         showCustomToast("$type selected", 750)
     }
 
+    private fun loadCategoriesAndInitialize() {
+        CoroutineScope(Dispatchers.IO).launch {
+            val db = AppDatabase.getInstance(this@AddTransactionActivity)
+            val existingCategories = db.categoryDao().getAll()
+            
+            if (existingCategories.isEmpty()) {
+                // Initialize default categories
+                initializeDefaultCategories(db)
+                allCategories = db.categoryDao().getAll()
+            } else {
+                allCategories = existingCategories
+            }
+            
+            withContext(Dispatchers.Main) {
+                // Categories are loaded, but section is hidden until Earn/Spent is selected
+            }
+        }
+    }
+
+    private fun initializeDefaultCategories(db: AppDatabase) {
+        val incomeCategories = CategoryConstants.INCOME_CATEGORIES.map { 
+            Category(name = it, type = CategoryType.INCOME) 
+        }
+        val expenseCategories = CategoryConstants.EXPENSE_CATEGORIES.map { 
+            Category(name = it, type = CategoryType.EXPENSE) 
+        }
+        db.categoryDao().insertAll(incomeCategories + expenseCategories)
+    }
+
+    private fun populateCategoryChips(categoryType: CategoryType) {
+        categoryChipGroup.removeAllViews()
+        selectedCategoryId = null
+
+        val filteredCategories = allCategories.filter { it.type == categoryType }
+        
+        for (category in filteredCategories) {
+            val chip = com.google.android.material.chip.Chip(this).apply {
+                text = category.name
+                isCheckable = true
+                isClickable = true
+                
+                // Styling to match user request (similar to image)
+                setChipBackgroundColorResource(R.color.chip_background_color)
+                setChipStrokeColorResource(R.color.chip_stroke_color)
+                chipStrokeWidth = 2f
+                setTextColor(Color.WHITE)
+                
+                setOnCheckedChangeListener { _, isChecked ->
+                    if (isChecked) {
+                        selectedCategoryId = category.id
+                    } else if (categoryChipGroup.checkedChipId == android.view.View.NO_ID) {
+                        selectedCategoryId = null
+                    }
+                }
+            }
+            categoryChipGroup.addView(chip)
+        }
+    }
+
     private fun saveTransaction(title: String, description: String, amountText: String, date: String) {
         val amount = amountText.toDoubleOrNull()
 
-        if (title.isBlank()) {
-            showMessage("Please enter title")
-            return
-        }
-
-        if (amount == null) {
-            showMessage("Please enter valid amount")
+        if (amount == null || amount <= 0) {
+            showMessage("REQUIRED: Please enter a valid amount")
             return
         }
 
         if (selectedType == null) {
-            showMessage("Please select Earn or Spent")
+            showMessage("REQUIRED: Please select Income or Expense")
             return
         }
 
-        val transaction = Transaction(
-            date = date,
-            title = title,
-            description = description,
-            amount = amount,
-            type = selectedType!!
-        )
+        // DOUBLE CHECK: Ensure a category chip is actually selected
+        if (selectedCategoryId == null) {
+            showMessage("REQUIRED: You must select a category chip")
+            
+            // Shake the category section or scroll to it to highlight the requirement
+            categorySection.requestFocus()
+            return
+        }
+        
+        // Use a default title if empty
+        val finalTitle = if (title.isBlank()) "Transaction" else title
 
-        val db = AppDatabase.getInstance(this)
-        db.transactionDao().insert(transaction)
+        CoroutineScope(Dispatchers.IO).launch {
+            val transaction = Transaction(
+                date = date,
+                title = finalTitle,
+                description = description,
+                amount = amount,
+                type = selectedType!!,
+                categoryId = selectedCategoryId
+            )
 
-        finish()
+            val db = AppDatabase.getInstance(this@AddTransactionActivity)
+            db.transactionDao().insert(transaction)
+
+            withContext(Dispatchers.Main) {
+                Toast.makeText(this@AddTransactionActivity, "Transaction Saved Successfully", Toast.LENGTH_SHORT).show()
+                finish()
+            }
+        }
     }
 
     private fun showMessage(message: String) {

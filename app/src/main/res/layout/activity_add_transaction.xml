@@ -24,107 +24,127 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
+                <!-- Type Selection at the Top -->
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:layout_marginTop="10dp"
+                    android:layout_gravity="center_horizontal">
+
+                    <Button
+                        android:id="@+id/earnButton"
+                        android:layout_width="140dp"
+                        android:layout_height="50dp"
+                        android:text="Income"
+                        android:backgroundTint="#2A2D4A"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp"
+                        android:layout_marginEnd="10dp"
+                        tools:ignore="HardcodedText" />
+
+                    <Button
+                        android:id="@+id/spentButton"
+                        android:layout_width="140dp"
+                        android:layout_height="50dp"
+                        android:text="Expense"
+                        android:backgroundTint="#2A2D4A"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp"
+                        tools:ignore="HardcodedText" />
+
+                </LinearLayout>
+
                 <EditText
-                    android:id="@+id/titleInput"
+                    android:id="@+id/amountInput"
                     android:layout_width="match_parent"
                     android:layout_height="60dp"
-                    android:hint="Title — Compulsory"
+                    android:hint="Amount"
                     android:background="@drawable/input_border"
-                    android:layout_marginLeft="20dp"
-                    android:layout_marginRight="20dp"
                     android:paddingStart="25dp"
-                    android:layout_marginTop="20dp"
-                    tools:ignore="HardcodedText,RtlSymmetry,TextFields"
+                    android:inputType="numberDecimal"
+                    android:layout_marginTop="30dp"
+                    android:layout_marginStart="10dp"
+                    android:layout_marginEnd="10dp"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#808080"
+                    tools:ignore="HardcodedText,RtlSymmetry"
                     android:importantForAutofill="no" />
 
                 <EditText
                     android:id="@+id/descriptionInput"
                     android:layout_width="match_parent"
                     android:layout_height="60dp"
-                    android:hint="Description — Optional"
+                    android:hint="Description"
                     android:background="@drawable/input_border"
-                    android:layout_marginLeft="20dp"
-                    android:layout_marginRight="20dp"
+                    android:layout_marginStart="10dp"
+                    android:layout_marginEnd="10dp"
                     android:paddingStart="25dp"
                     android:layout_marginTop="20dp"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#808080"
                     tools:ignore="HardcodedText,RtlSymmetry,TextFields"
                     android:importantForAutofill="no" />
 
+                <!-- Category Section -->
+                <LinearLayout
+                    android:id="@+id/categorySection"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone"
+                    tools:visibility="visible">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Category — Compulsory"
+                        android:textSize="14sp"
+                        android:textColor="#FFFFFF"
+                        android:layout_marginTop="25dp"
+                        android:layout_marginStart="15dp"
+                        android:layout_marginEnd="15dp"
+                        tools:ignore="HardcodedText" />
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/categoryChipGroup"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:layout_marginLeft="10dp"
+                        android:layout_marginEnd="10dp"
+                        app:singleSelection="true"
+                        app:chipSpacingVertical="8dp"
+                        app:chipSpacingHorizontal="8dp" />
+                </LinearLayout>
+
+                <!-- Title input (Compulsory but placed lower as per general app flow often having main details first) -->
+                <!-- Actually image doesn't show a 'Title' but CipherTrack might need it. I'll keep it but rename to 'Note' or similar if needed. -->
                 <EditText
-                    android:id="@+id/amountInput"
+                    android:id="@+id/titleInput"
                     android:layout_width="match_parent"
                     android:layout_height="60dp"
-                    android:hint="Amount — Compulsory"
+                    android:hint="Transaction Name"
                     android:background="@drawable/input_border"
+                    android:layout_marginStart="10dp"
+                    android:layout_marginEnd="10dp"
                     android:paddingStart="25dp"
-                    android:inputType="numberDecimal"
                     android:layout_marginTop="20dp"
-                    android:layout_marginLeft="20dp"
-                    android:layout_marginRight="20dp"
-                    tools:ignore="HardcodedText,RtlSymmetry"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#808080"
+                    tools:ignore="HardcodedText,RtlSymmetry,TextFields"
                     android:importantForAutofill="no" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Category — Optional"
-                    android:textSize="14sp"
-                    android:textColor="?attr/colorOnSurface"
-                    android:layout_marginTop="20dp"
-                    android:layout_marginLeft="20dp"
-                    android:layout_marginRight="20dp"
-                    tools:ignore="HardcodedText" />
-
-                <Spinner
-                    android:id="@+id/categorySpinner"
-                    android:layout_width="match_parent"
-                    android:layout_height="50dp"
-                    android:background="@drawable/input_border"
-                    android:layout_marginTop="8dp"
-                    android:layout_marginLeft="20dp"
-                    android:layout_marginRight="20dp"
-                    android:paddingStart="20dp"
-                    tools:ignore="HardcodedText,RtlSymmetry" />
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:layout_marginTop="20dp"
-                    android:layout_gravity="center_horizontal">
-
-                    <Button
-                        android:id="@+id/earnButton"
-                        android:layout_width="100dp"
-                        android:layout_height="50dp"
-                        android:text="Earn"
-                        android:backgroundTint="?attr/colorSecondary"
-                        android:textColor="?attr/colorOnSecondary"
-                        android:textSize="14sp"
-                        android:layout_marginRight="20dp"
-                        tools:ignore="HardcodedText" />
-
-                    <Button
-                        android:id="@+id/spentButton"
-                        android:layout_width="100dp"
-                        android:layout_height="50dp"
-                        android:text="Spent"
-                        android:backgroundTint="?attr/colorSecondary"
-                        android:textColor="?attr/colorOnSecondary"
-                        android:textSize="14sp"
-                        tools:ignore="HardcodedText" />
-
-                </LinearLayout>
 
                 <Button
                     android:id="@+id/saveButton"
-                    android:layout_width="200dp"
-                    android:layout_height="50dp"
-                    android:text="Save"
-                    android:backgroundTint="?attr/colorPrimary"
-                    android:textColor="?attr/colorOnPrimary"
-                    android:layout_marginTop="30dp"
-                    android:layout_gravity="center_horizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    android:text="Save Transaction"
+                    android:backgroundTint="#0CA3AA"
+                    android:textColor="#FFFFFF"
+                    android:layout_marginTop="40dp"
+                    android:layout_marginStart="10dp"
+                    android:layout_marginEnd="10dp"
                     android:textStyle="bold"
                     android:textSize="16sp"
                     tools:ignore="HardcodedText" />
