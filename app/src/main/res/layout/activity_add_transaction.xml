@@ -24,12 +24,61 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
-                <!-- Type Selection at the Top -->
+                <!-- 1. Transaction Name -->
+                <EditText
+                    android:id="@+id/titleInput"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    android:hint="Transaction Name"
+                    android:background="@drawable/input_border"
+                    android:layout_marginStart="10dp"
+                    android:layout_marginEnd="10dp"
+                    android:paddingStart="25dp"
+                    android:layout_marginTop="10dp"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#808080"
+                    tools:ignore="HardcodedText,RtlSymmetry,TextFields"
+                    android:importantForAutofill="no" />
+
+                <!-- 2. Description -->
+                <EditText
+                    android:id="@+id/descriptionInput"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    android:hint="Description"
+                    android:background="@drawable/input_border"
+                    android:layout_marginStart="10dp"
+                    android:layout_marginEnd="10dp"
+                    android:paddingStart="25dp"
+                    android:layout_marginTop="20dp"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#808080"
+                    tools:ignore="HardcodedText,RtlSymmetry,TextFields"
+                    android:importantForAutofill="no" />
+
+                <!-- 3. Amount -->
+                <EditText
+                    android:id="@+id/amountInput"
+                    android:layout_width="match_parent"
+                    android:layout_height="60dp"
+                    android:hint="Amount"
+                    android:background="@drawable/input_border"
+                    android:paddingStart="25dp"
+                    android:inputType="numberDecimal"
+                    android:layout_marginTop="20dp"
+                    android:layout_marginStart="10dp"
+                    android:layout_marginEnd="10dp"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#808080"
+                    tools:ignore="HardcodedText,RtlSymmetry"
+                    android:importantForAutofill="no" />
+
+                <!-- 4. Type Selection -->
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="30dp"
                     android:layout_gravity="center_horizontal">
 
                     <Button
@@ -55,38 +104,7 @@
 
                 </LinearLayout>
 
-                <EditText
-                    android:id="@+id/amountInput"
-                    android:layout_width="match_parent"
-                    android:layout_height="60dp"
-                    android:hint="Amount"
-                    android:background="@drawable/input_border"
-                    android:paddingStart="25dp"
-                    android:inputType="numberDecimal"
-                    android:layout_marginTop="30dp"
-                    android:layout_marginStart="10dp"
-                    android:layout_marginEnd="10dp"
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#808080"
-                    tools:ignore="HardcodedText,RtlSymmetry"
-                    android:importantForAutofill="no" />
-
-                <EditText
-                    android:id="@+id/descriptionInput"
-                    android:layout_width="match_parent"
-                    android:layout_height="60dp"
-                    android:hint="Description"
-                    android:background="@drawable/input_border"
-                    android:layout_marginStart="10dp"
-                    android:layout_marginEnd="10dp"
-                    android:paddingStart="25dp"
-                    android:layout_marginTop="20dp"
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#808080"
-                    tools:ignore="HardcodedText,RtlSymmetry,TextFields"
-                    android:importantForAutofill="no" />
-
-                <!-- Category Section -->
+                <!-- 5. Category Section -->
                 <LinearLayout
                     android:id="@+id/categorySection"
                     android:layout_width="match_parent"
@@ -111,30 +129,14 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:layout_marginLeft="10dp"
+                        android:layout_marginStart="10dp"
                         android:layout_marginEnd="10dp"
                         app:singleSelection="true"
                         app:chipSpacingVertical="8dp"
                         app:chipSpacingHorizontal="8dp" />
                 </LinearLayout>
 
-                <!-- Title input (Compulsory but placed lower as per general app flow often having main details first) -->
-                <!-- Actually image doesn't show a 'Title' but CipherTrack might need it. I'll keep it but rename to 'Note' or similar if needed. -->
-                <EditText
-                    android:id="@+id/titleInput"
-                    android:layout_width="match_parent"
-                    android:layout_height="60dp"
-                    android:hint="Transaction Name"
-                    android:background="@drawable/input_border"
-                    android:layout_marginStart="10dp"
-                    android:layout_marginEnd="10dp"
-                    android:paddingStart="25dp"
-                    android:layout_marginTop="20dp"
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#808080"
-                    tools:ignore="HardcodedText,RtlSymmetry,TextFields"
-                    android:importantForAutofill="no" />
-
+                <!-- 6. Save Transaction Button -->
                 <Button
                     android:id="@+id/saveButton"
                     android:layout_width="match_parent"

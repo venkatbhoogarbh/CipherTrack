@@ -88,12 +88,12 @@ class AddTransactionActivity : AppCompatActivity() {
     private fun loadCategoriesAndInitialize() {
         CoroutineScope(Dispatchers.IO).launch {
             val db = AppDatabase.getInstance(this@AddTransactionActivity)
-            val existingCategories = db.categoryDao().getAll()
+            val existingCategories = db.categoryDao().getAllOnce()
             
             if (existingCategories.isEmpty()) {
                 // Initialize default categories
                 initializeDefaultCategories(db)
-                allCategories = db.categoryDao().getAll()
+                allCategories = db.categoryDao().getAllOnce()
             } else {
                 allCategories = existingCategories
             }
