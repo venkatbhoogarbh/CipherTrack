@@ -3,6 +3,7 @@ package com.venkatbhoogarbh.CipherTrack
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
@@ -22,6 +23,18 @@ fun Int.dpToPx(): Int {
 class BackupRestoreActivity : AppCompatActivity() {
 
     private lateinit var db: AppDatabase
+
+    /**
+     * Validates if a string is properly formatted Base64
+     */
+    private fun isValidBase64(str: String): Boolean {
+        return try {
+            android.util.Base64.decode(str, android.util.Base64.NO_WRAP)
+            true
+        } catch (e: IllegalArgumentException) {
+            false
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,7 +90,10 @@ class BackupRestoreActivity : AppCompatActivity() {
                     val uri = contentResolver.insert(MediaStore.Files.getContentUri("external"), contentValues)
                     uri?.let {
                         contentResolver.openOutputStream(it)?.use { stream ->
-                            stream.write(encryptedData.toByteArray())
+                            val dataBytes = encryptedData.toByteArray(Charsets.UTF_8)
+                            stream.write(dataBytes)
+                            stream.flush()
+                            Log.d("BackupRestore", "Backup written successfully: ${dataBytes.size} bytes")
                         }
                         Toast.makeText(this, "Encrypted backup saved to Downloads!", Toast.LENGTH_SHORT).show()
                     }
@@ -141,7 +157,8 @@ class BackupRestoreActivity : AppCompatActivity() {
                 try {
                     // Read the encrypted data from file
                     val encryptedData = contentResolver.openInputStream(uri)?.use { inputStream ->
-                        inputStream.bufferedReader().readText()
+                        val bytes = inputStream.readBytes()
+                        String(bytes, Charsets.UTF_8).trim()
                     }
 
                     if (encryptedData == null) {
@@ -149,16 +166,39 @@ class BackupRestoreActivity : AppCompatActivity() {
                         return@setPositiveButton
                     }
 
-                    // Decrypt the data
-                    val json = EncryptionUtil.decrypt(encryptedData, password)
+                    // Validate Base64 format before attempting decryption
+                    if (!isValidBase64(encryptedData)) {
+                        Toast.makeText(this, "Invalid backup file format", Toast.LENGTH_SHORT).show()
+                        return@setPositiveButton
+                    }
 
-                    val type = object : TypeToken<List<Transaction>>() {}.type
-                    val transactions: List<Transaction> = Gson().fromJson(json, type)
+                    try {
+                        // Decrypt the data
+                        val json = EncryptionUtil.decrypt(encryptedData, password)
 
-                    db.transactionDao().deleteAll()
-                    db.transactionDao().insertAll(transactions)
+                        val type = object : TypeToken<List<Transaction>>() {}.type
+                        val transactions: List<Transaction> = Gson().fromJson(json, type)
 
-                    Toast.makeText(this, "Data restored successfully!", Toast.LENGTH_SHORT).show()
+                        db.transactionDao().deleteAll()
+                        db.transactionDao().insertAll(transactions)
+
+                        Toast.makeText(this, "Data restored successfully!", Toast.LENGTH_SHORT).show()
+                    } catch (decryptException: Exception) {
+                        Log.e("BackupRestore", "Decryption error: ${decryptException.javaClass.simpleName} - ${decryptException.message}")
+                        decryptException.printStackTrace()
+
+                        // Provide more specific error messages
+                        val errorMsg = when {
+                            decryptException.message?.contains("AEADBadTagException") == true ->
+                                "Wrong password or corrupted backup"
+                            decryptException.message?.contains("IllegalStateException") == true ->
+                                "Wrong password or corrupted backup"
+                            decryptException.javaClass.simpleName == "AEADBadTagException" ->
+                                "Wrong password or corrupted backup"
+                            else -> decryptException.message ?: "Unknown error"
+                        }
+                        Toast.makeText(this, "Decryption failed: $errorMsg", Toast.LENGTH_LONG).show()
+                    }
                 } catch (e: Exception) {
                     Toast.makeText(this, "Decryption failed: ${e.message}", Toast.LENGTH_LONG).show()
                 }

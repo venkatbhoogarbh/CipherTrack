@@ -1,2 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources></resources>
+<resources>
+	<string name="app_name">CipherTrack</string>
+	<string name="search_hint">Search transactions...</string>
+	<string name="clear_search">Clear search</string>
+	<string name="lock_desc">Lock</string>
+	<string name="prev_month">Previous month</string>
+	<string name="next_month">Next month</string>
+	<string name="monthly_expense">Monthly expense:</string>
+	<string name="default_month_total">₹0</string>
+	<string name="recent_transactions">Recently Added Transactions:</string>
+	<string name="search_results">Search Results:</string>
+	<string name="su">Su</string>
+	<string name="mo">Mo</string>
+	<string name="tu">Tu</string>
+	<string name="we">We</string>
+	<string name="th">Th</string>
+	<string name="fr">Fr</string>
+	<string name="sa">Sa</string>
+	<string name="no_results">No results found</string>
+	<string name="no_recent_transactions">No recent transactions</string>
+	<string name="sub_title_format">• %1$s</string>
+	<string name="amount_format">₹%1$s</string>
+</resources>

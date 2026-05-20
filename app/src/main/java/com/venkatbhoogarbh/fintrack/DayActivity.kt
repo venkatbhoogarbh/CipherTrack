@@ -37,7 +37,6 @@ class DayActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_day)
-        supportActionBar?.hide()
 
         currentDate = intent.getStringExtra("date") ?: return
 
@@ -108,7 +107,7 @@ class DayActivity : AppCompatActivity() {
 
         var total = 0.0
         val db = AppDatabase.getInstance(this)
-        val transactionList = db.transactionDao().getAll()
+        val transactionList = db.transactionDao().getAllOnce()
 
         // Calculate children amounts for parent transactions
         val childrenAmounts = mutableMapOf<Int, Double>()
@@ -319,7 +318,7 @@ class DayActivity : AppCompatActivity() {
 
     private fun showPopupMenu(view: View, transaction: Transaction) {
         val db = AppDatabase.getInstance(this)
-        val transactionList = db.transactionDao().getAll()
+        val transactionList = db.transactionDao().getAllOnce()
         val hasChildren = transactionList.any { it.parentId == transaction.id }
 
         val popup = PopupMenu(this, view)
@@ -422,7 +421,7 @@ class DayActivity : AppCompatActivity() {
 
     private fun showEditDialog(transaction: Transaction) {
         val db = AppDatabase.getInstance(this)
-        val transactionList = db.transactionDao().getAll()
+        val transactionList = db.transactionDao().getAllOnce()
         val hasChildren = transactionList.any { it.parentId == transaction.id }
 
         val layout = LinearLayout(this)
@@ -568,7 +567,7 @@ class DayActivity : AppCompatActivity() {
 
     private fun showNestUnderDialog(transaction: Transaction) {
         val db = AppDatabase.getInstance(this)
-        val list = db.transactionDao().getAll()
+        val list = db.transactionDao().getAllOnce()
 
         // Get potential parent transactions from current day only (excluding current transaction and its descendants)
         val parentTransactions = list.filter { 

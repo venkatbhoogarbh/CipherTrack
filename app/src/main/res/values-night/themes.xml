@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme. -->
-    <style name="Theme.CipherTrack" parent="Theme.Material3.DayNight">
+    <style name="Theme.CipherTrack" parent="Theme.Material3.DayNight.NoActionBar">
         <!-- Primary brand color. -->
         <item name="colorPrimary">#00838F</item>
         <item name="colorPrimaryVariant">#005A63</item>

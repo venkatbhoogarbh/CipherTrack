@@ -2,6 +2,7 @@ package com.venkatbhoogarbh.CipherTrack
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
@@ -9,6 +10,7 @@ import android.view.WindowInsets
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
@@ -38,7 +40,6 @@ class MainActivity : AppCompatActivity() {
         
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        supportActionBar?.hide()
 
         navHome = findViewById(R.id.navHome)
         navReports = findViewById(R.id.navReports)
@@ -78,8 +79,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         navAI.setOnClickListener {
-            loadFragment(ComingSoonFragment())
-            selectNavItem(navAI)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                loadFragment(ComingSoonFragment())
+                selectNavItem(navAI)
+            } else {
+                showAndroidVersionWarning()
+            }
         }
 
         navSettings.setOnClickListener {
@@ -138,5 +143,16 @@ class MainActivity : AppCompatActivity() {
         supportFragmentManager.beginTransaction()
             .replace(R.id.fragmentContainer, fragment)
             .commit()
+    }
+
+    private fun showAndroidVersionWarning() {
+        val releaseVersion = Build.VERSION.RELEASE
+        val message = "AI Analysis is optimized for Android 14+. Your current device (Android $releaseVersion) supports core CipherTrack features, but advanced insights are disabled to ensure app stability."
+        
+        AlertDialog.Builder(this)
+            .setTitle("AI Analysis Not Available")
+            .setMessage(message)
+            .setPositiveButton("OK", null)
+            .show()
     }
 }

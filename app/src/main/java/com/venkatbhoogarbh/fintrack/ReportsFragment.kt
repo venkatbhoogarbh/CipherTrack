@@ -9,7 +9,20 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.platform.LocalContext
 import androidx.fragment.app.Fragment
 
+import androidx.fragment.app.viewModels
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+
 class ReportsFragment : Fragment() {
+
+    private val viewModel: ReportsViewModel by viewModels {
+        object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val db = AppDatabase.getInstance(requireContext())
+                return ReportsViewModel(db.transactionDao(), db.categoryDao()) as T
+            }
+        }
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -20,9 +33,7 @@ class ReportsFragment : Fragment() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 CipherTrackTheme {
-                    val db = AppDatabase.getInstance(LocalContext.current)
-                    val transactions = db.transactionDao().getAll()
-                    ReportsScreen(transactions = transactions)
+                    ReportsScreen(viewModel = viewModel)
                 }
             }
         }
@@ -30,15 +41,5 @@ class ReportsFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        // Refresh data when fragment resumes
-        view?.let {
-            (it as ComposeView).setContent {
-                CipherTrackTheme {
-                    val db = AppDatabase.getInstance(LocalContext.current)
-                    val transactions = db.transactionDao().getAll()
-                    ReportsScreen(transactions = transactions)
-                }
-            }
-        }
     }
 }
