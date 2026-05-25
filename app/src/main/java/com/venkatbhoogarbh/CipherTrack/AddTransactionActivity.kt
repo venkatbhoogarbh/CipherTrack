@@ -146,6 +146,10 @@ class AddTransactionActivity : AppCompatActivity() {
 
     private fun saveTransaction(title: String, description: String, amountText: String, date: String) {
         val amount = amountText.toDoubleOrNull()
+        if (title.trim().isBlank()) {
+            showMessage("REQUIRED: Please enter a transaction title")
+            return
+        }
 
         if (amount == null || amount <= 0) {
             showMessage("REQUIRED: Please enter a valid amount")
@@ -159,7 +163,7 @@ class AddTransactionActivity : AppCompatActivity() {
 
         // DOUBLE CHECK: Ensure a category chip is actually selected
         if (selectedCategoryId == null) {
-            showMessage("REQUIRED: You must select a category chip")
+            showMessage("REQUIRED: You must select a category for this transaction")
             
             // Shake the category section or scroll to it to highlight the requirement
             categorySection.requestFocus()
