@@ -49,9 +49,12 @@ dependencies {
     implementation("androidx.fragment:fragment-ktx:1.8.9")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.room:room-runtime:2.6.1")
-    implementation("androidx.room:room-ktx:2.6.1")
-    ksp("androidx.room:room-compiler:2.6.1")
-    implementation("net.zetetic:android-database-sqlcipher:4.5.4")
+     implementation("androidx.room:room-ktx:2.6.1")
+     ksp("androidx.room:room-compiler:2.6.1")
+     implementation("net.zetetic:android-database-sqlcipher:4.5.4")
+     implementation("androidx.sqlite:sqlite-ktx:2.4.0")
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("androidx.compose.material:material-icons-extended")
 
     // Jetpack Compose
     implementation(platform("androidx.compose:compose-bom:2024.02.00"))
@@ -64,4 +67,7 @@ dependencies {
 
     // ML Kit Text Recognition (unbundled for smaller app size)
     implementation("com.google.mlkit:text-recognition:16.0.0")
+
+    // LiteRT GenAI for Gemma-2B-IT
+    implementation("com.google.mediapipe:tasks-genai:0.10.35")
 }
