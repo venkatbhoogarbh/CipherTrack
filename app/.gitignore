@@ -1,1 +1,4 @@
+# Local app module build outputs
 /build
+*.apk
+*.aar

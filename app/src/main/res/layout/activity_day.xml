@@ -2,6 +2,7 @@
 <androidx.coordinatorlayout.widget.CoordinatorLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/dayRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
@@ -208,39 +209,6 @@
             app:backgroundTint="?attr/colorPrimary"
             app:fabSize="mini"
             app:tint="@android:color/white"
-            app:elevation="0dp"
-            app:pressedTranslationZ="0dp"
-            android:stateListAnimator="@null" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/scanFabContainer"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|end"
-        android:layout_marginEnd="28dp"
-        android:layout_marginBottom="310dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:visibility="invisible">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="12dp"
-            android:text="Scan"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="14sp" />
-
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/scanFab"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:contentDescription="Scan"
-            android:src="@android:drawable/ic_menu_camera"
-            app:backgroundTint="?attr/colorPrimary"
-            app:fabSize="mini"
-            app:tint="?attr/colorOnPrimary"
             app:elevation="0dp"
             app:pressedTranslationZ="0dp"
             android:stateListAnimator="@null" />

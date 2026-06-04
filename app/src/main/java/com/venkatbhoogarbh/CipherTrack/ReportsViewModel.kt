@@ -73,7 +73,6 @@ class ReportsViewModel(
             val now = calendar.time
 
             // Filter transactions based on period with offset
-            android.util.Log.d("ReportsViewModel", "Aggregating for period: $period, offset: $periodOffset")
             val (filteredTransactions, dateRange) = when (period) {
                 "This Week" -> {
                     val startCal = Calendar.getInstance().apply {
@@ -101,7 +100,6 @@ class ReportsViewModel(
                     val weekEnd = endCal.time
                     
                     val rangeString = "${SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(weekStart)} - ${SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(weekEnd)}"
-                    android.util.Log.d("ReportsViewModel", "WEEK RANGE: $rangeString ($weekStart to $weekEnd)")
 
                     val filtered = transactions.filter { transaction ->
                         val date = try { dateFormat.parse(transaction.date) } catch (e: Exception) { null } ?: return@filter false
@@ -116,11 +114,6 @@ class ReportsViewModel(
                         val isInRange = (normalizedDate.after(weekStart) || normalizedDate.equals(weekStart)) && 
                                 (normalizedDate.before(weekEnd) || normalizedDate.equals(weekEnd))
                         
-                        if (isInRange) {
-                            android.util.Log.d("ReportsViewModel", "MATCH FOUND: ${transaction.title} on ${transaction.date}")
-                        } else {
-                            // android.util.Log.d("ReportsViewModel", "NO MATCH: ${transaction.title} on ${transaction.date}")
-                        }
                         isInRange
                     }
                     filtered to rangeString
@@ -314,7 +307,7 @@ class ReportsViewModel(
             filteredTransactions.filter { it.type == "Spent" }.forEach { transaction ->
                 val categoryId = transaction.categoryId ?: -1
                 val categoryName = categoryIdToName[categoryId]?.name ?: "Others"
-                val (name, amount) = categoryMap[categoryId] ?: (categoryName to 0.0)
+                val (_, amount) = categoryMap[categoryId] ?: (categoryName to 0.0)
                 categoryMap[categoryId] = categoryName to (amount + transaction.amount)
             }
 

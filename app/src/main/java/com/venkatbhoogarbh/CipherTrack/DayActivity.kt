@@ -4,6 +4,12 @@ import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
+import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
+
 import android.util.TypedValue
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
@@ -26,15 +32,14 @@ class DayActivity : AppCompatActivity() {
     private lateinit var addTransactionFab: FloatingActionButton
     private lateinit var manualFab: FloatingActionButton
     private lateinit var speechFab: FloatingActionButton
-    private lateinit var scanFab: FloatingActionButton
     private lateinit var manualFabContainer: LinearLayout
     private lateinit var speechFabContainer: LinearLayout
-    private lateinit var scanFabContainer: LinearLayout
     private var currentDate: String = ""
     private var deletedTransaction: Transaction? = null
     private var isFabExpanded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_day)
 
@@ -45,20 +50,19 @@ class DayActivity : AppCompatActivity() {
         addTransactionFab = findViewById<FloatingActionButton>(R.id.addTransaction)
         manualFab = findViewById<FloatingActionButton>(R.id.manualFab)
         speechFab = findViewById<FloatingActionButton>(R.id.speechFab)
-        scanFab = findViewById<FloatingActionButton>(R.id.scanFab)
         manualFabContainer = findViewById<LinearLayout>(R.id.manualFabContainer)
         speechFabContainer = findViewById<LinearLayout>(R.id.speechFabContainer)
-        scanFabContainer = findViewById<LinearLayout>(R.id.scanFabContainer)
         val backButton = findViewById<ImageView>(R.id.backButton)
 
         transactionContainer = findViewById(R.id.transactionContainer)
         dayTotal = findViewById(R.id.dayTotal)
 
+        setupWindowInsets()
+
         // Force FAB icons to white
         addTransactionFab.setColorFilter(android.graphics.Color.WHITE)
         manualFab.setColorFilter(android.graphics.Color.WHITE)
         speechFab.setColorFilter(android.graphics.Color.WHITE)
-        scanFab.setColorFilter(android.graphics.Color.WHITE)
 
         dateText.text = currentDate
         dayText.text = getDayOfWeek(currentDate)
@@ -84,13 +88,6 @@ class DayActivity : AppCompatActivity() {
             startActivity(intent)
             toggleFabMenu()
         }
-
-        scanFab.setOnClickListener {
-            val intent = Intent(this, ScanActivity::class.java)
-            intent.putExtra("date", currentDate)
-            startActivity(intent)
-            toggleFabMenu()
-        }
     }
 
 
@@ -101,7 +98,23 @@ class DayActivity : AppCompatActivity() {
         super.onResume()
         displayTransactions()
     }
-
+    private val expenseCategoryMap = mapOf(
+        7 to "Food/Drinks",
+        8 to "Transport",
+        9 to "Shopping",
+        10 to "Bills/Utilities",
+        11 to "Entertainment",
+        12 to "Health",
+        13 to "Others"
+    )
+    private val incomeCategoryMap = mapOf(
+        1 to "Salary",
+        2 to "Investment",
+        3 to "Freelance",
+        4 to "Gift",
+        5 to "Bonus",
+        6 to "Others"
+    )
     private fun displayTransactions() {
         transactionContainer.removeAllViews()
 
@@ -128,7 +141,7 @@ class DayActivity : AppCompatActivity() {
         val textColorPrimary = ContextCompat.getColor(this, R.color.transaction_text_primary)
         val textColorSecondary = ContextCompat.getColor(this, R.color.transaction_text_secondary)
 
-        for ((index, transaction) in transactionList.withIndex()) {
+        for ((_, transaction) in transactionList.withIndex()) {
 
             if (transaction.date != currentDate) continue
 
@@ -136,7 +149,7 @@ class DayActivity : AppCompatActivity() {
             if (transaction.parentId != null) continue
 
             // Parent transaction amount: if has children, show parent amount (which already includes total); otherwise show own amount
-            val childrenAmount = childrenAmounts[transaction.id] ?: 0.0
+            childrenAmounts[transaction.id] ?: 0.0
             val hasChildren = transactionList.any { it.parentId == transaction.id }
             val displayAmount = if (hasChildren) transaction.amount else transaction.amount
             val displayType = transaction.type
@@ -188,16 +201,39 @@ class DayActivity : AppCompatActivity() {
             } else {
                 amountText.setTextColor(android.graphics.Color.parseColor("#F44336"))
             }
+            // 1. Convert "Earn" to "Income" and anything else ("Spent") to "Expense" for map keys
+            val categoryName = when (displayType) {
+                "Earn" -> transaction.categoryId?.let { id ->
+                    incomeCategoryMap[id]
+                } ?: ""
+                else -> transaction.categoryId?.let { id ->
+                    expenseCategoryMap[id]
+                } ?: ""
+            }
+            
+
+            val displayTypeName = when (displayType) {
+                "Earn" -> "Income"
+                else -> "Expense"
+            }
+
+            val cleanDescription = if (transaction.description.isNotBlank()) transaction.description else "No description"
+            val descriptionCategoryText = if (categoryName.isNotEmpty()) {
+                "$cleanDescription  •  $displayTypeName ($categoryName)"
+            } else {
+                cleanDescription
+            }
 
             val descriptionText = TextView(this)
-            descriptionText.text = if (transaction.description.isNotBlank()) transaction.description else "No description"
+            descriptionText.text = descriptionCategoryText
             descriptionText.textSize = 13f
             descriptionText.setTextColor(textColorSecondary)
             descriptionText.setPadding(0, 4, 0, 0)
 
+
             textContainer.addView(titleText)
             textContainer.addView(amountText)
-            textContainer.addView(descriptionText)
+            textContainer.addView(descriptionText) // Add this line to display the category
 
             val menuButton = ImageView(this)
             val sizeInDp = 24
@@ -381,7 +417,7 @@ class DayActivity : AppCompatActivity() {
         }
 
         // Animate sub-FAB containers visibility
-        val subFabContainers = listOf(manualFabContainer, speechFabContainer, scanFabContainer)
+        val subFabContainers = listOf(manualFabContainer, speechFabContainer)
         subFabContainers.forEachIndexed { index, container ->
             if (isFabExpanded) {
                 container.scaleX = 0f
@@ -472,17 +508,17 @@ class DayActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         )
-        segmentedButtonGroup.setSelectionRequired(true)
-        segmentedButtonGroup.setSingleSelection(true)
+        segmentedButtonGroup.isSelectionRequired = true
+        segmentedButtonGroup.isSingleSelection = true
 
         val spentButton = com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
         spentButton.text = "Spent"
-        spentButton.id = android.view.View.generateViewId()
+        spentButton.id = View.generateViewId()
         spentButton.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
 
         val earnButton = com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
         earnButton.text = "Earn"
-        earnButton.id = android.view.View.generateViewId()
+        earnButton.id = View.generateViewId()
         earnButton.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
 
         segmentedButtonGroup.addView(spentButton)
@@ -634,17 +670,17 @@ class DayActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         )
-        segmentedButtonGroup.setSelectionRequired(true)
-        segmentedButtonGroup.setSingleSelection(true)
+        segmentedButtonGroup.isSelectionRequired = true
+        segmentedButtonGroup.isSingleSelection = true
 
         val spentButton = com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
         spentButton.text = "Spent"
-        spentButton.id = android.view.View.generateViewId()
+        spentButton.id = View.generateViewId()
         spentButton.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
 
         val earnButton = com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
         earnButton.text = "Earn"
-        earnButton.id = android.view.View.generateViewId()
+        earnButton.id = View.generateViewId()
         earnButton.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
 
         segmentedButtonGroup.addView(spentButton)
@@ -700,5 +736,14 @@ class DayActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun setupWindowInsets() {
+        val root = findViewById<View>(R.id.dayRoot)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.updatePadding(top = systemBars.top, bottom = systemBars.bottom)
+            insets
+        }
     }
 }

@@ -3,12 +3,30 @@
 *.iml
 *.iws
 *.ipr
+.project
+.classpath
+.settings/
 
-# Miscellaneous
-/local.properties
+# Gradle Build Cache & Artifacts
 .gradle/
+build/
 /build/
+
+# Kotlin / Scripting Caches
+.kotlin/
+*.main.kts
+
+# Android Studio Profiling and Diagnostic Mirrors
 /captures/
 .externalNativeBuild/
 .cxx/
+/slices/
+
+# Miscellaneous / OS Specific Clutter
+/local.properties
 .DS_Store
+Thumbs.db
+
+# Signing Keys & Cryptographic Secrets
+*.jks
+*.keystore

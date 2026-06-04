@@ -19,7 +19,7 @@ import androidx.fragment.app.Fragment
 import java.util.Calendar
 import java.util.Locale
 
-class HomeFragment : Fragment() {
+class HomeFragment : Fragment(), android.content.SharedPreferences.OnSharedPreferenceChangeListener {
 
     private lateinit var monthYearText: TextView
     private lateinit var calendarGrid: GridLayout
@@ -29,6 +29,16 @@ class HomeFragment : Fragment() {
     private lateinit var searchResultsContainer: ScrollView
     private lateinit var searchResultsList: LinearLayout
     private lateinit var mainContent: ScrollView
+    private lateinit var tvBudgetAmount: TextView
+    private lateinit var tvBudgetAction: TextView
+    private lateinit var tvGoalAmount: TextView
+    private lateinit var tvGoalAction: TextView
+    private lateinit var pbBudget: android.widget.ProgressBar
+    private lateinit var tvBudgetRemainingPercent: TextView
+    private lateinit var pbGoal: android.widget.ProgressBar
+    private lateinit var tvGoalRemainingPercent: TextView
+    private lateinit var sharedPrefs: android.content.SharedPreferences
+    private lateinit var budgetGoalRepository: BudgetGoalRepository
     private var currentMonth = 0
     private var currentYear = 0
 
@@ -51,6 +61,30 @@ class HomeFragment : Fragment() {
         searchResultsContainer = view.findViewById(R.id.searchResultsContainer)
         searchResultsList = view.findViewById(R.id.searchResultsList)
         mainContent = view.findViewById(R.id.mainContent)
+        tvBudgetAmount = view.findViewById(R.id.tvBudgetAmount)
+        tvBudgetAction = view.findViewById(R.id.tvBudgetAction)
+        tvGoalAmount = view.findViewById(R.id.tvGoalAmount)
+        tvGoalAction = view.findViewById(R.id.tvGoalAction)
+        pbBudget = view.findViewById(R.id.pbBudget)
+        tvBudgetRemainingPercent = view.findViewById(R.id.tvBudgetRemainingPercent)
+        pbGoal = view.findViewById(R.id.pbGoal)
+        tvGoalRemainingPercent = view.findViewById(R.id.tvGoalRemainingPercent)
+
+        val db = AppDatabase.getInstance(requireContext())
+        budgetGoalRepository = BudgetGoalRepository(db.budgetGoalDao())
+        
+        sharedPrefs = requireContext().getSharedPreferences("CipherTrackPrefs", android.content.Context.MODE_PRIVATE)
+
+        view.findViewById<LinearLayout>(R.id.budgetRow).setOnClickListener {
+            showEditDialog("Budget", "monthly_budget")
+        }
+
+        view.findViewById<LinearLayout>(R.id.goalRow).setOnClickListener {
+            showEditDialog("Goal", "savings_goal")
+        }
+
+        updateBudgetGoalUI()
+
         val prevMonthBtn: ImageView = view.findViewById(R.id.prevMonth)
         val nextMonthBtn: ImageView = view.findViewById(R.id.nextMonth)
 
@@ -85,6 +119,10 @@ class HomeFragment : Fragment() {
         val clearButton: ImageView = view.findViewById(R.id.clearSearchButton)
         clearButton.visibility = View.GONE
 
+        clearButton.setOnClickListener {
+            searchBar.text.clear()
+        }
+
         searchBar.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
 
@@ -106,12 +144,24 @@ class HomeFragment : Fragment() {
             override fun afterTextChanged(s: Editable?) {}
         })
 
-        // Clear button handling
-        clearButton.setOnClickListener {
-            searchBar.text.clear()
-            searchResultsContainer.visibility = View.GONE
-            mainContent.visibility = View.VISIBLE
-            clearButton.visibility = View.GONE
+        // Lock button handling
+        val lockBtn = view.findViewById<ImageView>(R.id.btnLock)
+        lockBtn.setOnClickListener {
+            // Set the Animated Vector Drawable
+            lockBtn.setImageResource(R.drawable.avd_lock_close)
+            val drawable = lockBtn.drawable
+            if (drawable is android.graphics.drawable.AnimatedVectorDrawable) {
+                drawable.start()
+            } else if (drawable is androidx.vectordrawable.graphics.drawable.AnimatedVectorDrawableCompat) {
+                drawable.start()
+            }
+
+            // Delay the lock action to allow the animation to play
+            lockBtn.postDelayed({
+                val intent = Intent(requireContext(), AppLockActivity::class.java)
+                intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                startActivity(intent)
+            }, 450) // Duration of animation (400ms) + small buffer
         }
 
         // Show clear button only when searchBar has focus and contains text
@@ -239,6 +289,10 @@ class HomeFragment : Fragment() {
 
         monthYearText.text = "${getMonthName(currentMonth)}, $currentYear"
 
+        // Optimization: Fetch all transactions once to avoid redundant DB calls in the loop
+        val db = AppDatabase.getInstance(requireContext())
+        val allTransactions = db.transactionDao().getAllOnce()
+
         for (i in 0 until firstDayOfWeek) {
             val emptyView = TextView(requireContext())
             val params = GridLayout.LayoutParams()
@@ -258,49 +312,64 @@ class HomeFragment : Fragment() {
             val dayContainer = LinearLayout(requireContext())
             dayContainer.orientation = LinearLayout.VERTICAL
             dayContainer.gravity = android.view.Gravity.CENTER
-            dayContainer.setPadding(8, 12, 8, 12)
+            dayContainer.setPadding(0, 5, 0, 5)
+
+            // Fix size container for the day number to keep everything aligned
+            val dayFrame = android.widget.FrameLayout(requireContext())
+            val frameSize = (36 * resources.displayMetrics.density).toInt()
+            val frameParams = LinearLayout.LayoutParams(frameSize, frameSize)
+            dayFrame.layoutParams = frameParams
 
             val dayView = TextView(requireContext())
             dayView.text = day.toString()
             dayView.textSize = 14f
             dayView.gravity = android.view.Gravity.CENTER
+            val textParams = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+            )
+            dayView.layoutParams = textParams
 
             if (day == todayDay && currentMonth == todayMonth && currentYear == todayYear) {
                 dayView.setTextColor(android.graphics.Color.parseColor("#00838F"))
-                dayView.textSize = 16f
+                dayView.textSize = 15f
                 dayView.setTypeface(null, android.graphics.Typeface.BOLD)
-                dayContainer.setBackgroundResource(R.drawable.circle_background)
+                dayFrame.setBackgroundResource(R.drawable.circle_background)
             }
 
+            dayFrame.addView(dayView)
+            dayContainer.addView(dayFrame)
+
+            // Add the balance dot below the number
             val dailyBalance = try {
-                calculateDailyBalance(day, currentMonth, currentYear)
+                calculateDailyBalanceOptimized(allTransactions, day, currentMonth, currentYear)
             } catch (e: Exception) {
                 android.util.Log.e("HomeFragment", "Error in calculateDailyBalance: ${e.message}")
                 0.0
             }
 
-            val dotView = android.view.View(requireContext())
-            val dotSize = 6
+            val dotView = View(requireContext())
+            val dotSize = (5 * resources.displayMetrics.density).toInt()
             val dotParams = LinearLayout.LayoutParams(dotSize, dotSize)
-            dotParams.topMargin = 6
+            dotParams.topMargin = (2 * resources.displayMetrics.density).toInt()
             dotView.layoutParams = dotParams
+            dotView.setBackgroundResource(R.drawable.circle_dot)
 
             if (dailyBalance > 0) {
-                dotView.setBackgroundColor(android.graphics.Color.parseColor("#4CAF50"))
+                dotView.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#4CAF50"))
             } else if (dailyBalance < 0) {
-                dotView.setBackgroundColor(android.graphics.Color.parseColor("#F44336"))
+                dotView.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#F44336"))
             } else {
-                dotView.setBackgroundColor(android.graphics.Color.parseColor("#9E9E9E"))
+                dotView.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#9E9E9E"))
             }
 
-            dayContainer.addView(dayView)
             dayContainer.addView(dotView)
 
             val params = GridLayout.LayoutParams()
             params.width = 0
             params.height = GridLayout.LayoutParams.WRAP_CONTENT
             params.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-            params.setMargins(4, 8, 4, 8)
+            params.setMargins(0, 2, 0, 2)
             dayContainer.layoutParams = params
 
             dayContainer.setOnClickListener {
@@ -318,8 +387,9 @@ class HomeFragment : Fragment() {
 
         val formattedMonth = String.format("%02d", currentMonth + 1)
         val formattedYear = currentYear.toString()
-        calculateMonthlyExpense(formattedYear, formattedMonth)
+        calculateMonthlyExpenseOptimized(allTransactions, formattedYear, formattedMonth)
         displayRecentTransactions()
+        updateBudgetGoalUI()
     }
 
     private fun displayRecentTransactions() {
@@ -398,7 +468,8 @@ class HomeFragment : Fragment() {
             cardContent.addView(topRow)
             cardContent.addView(dateText)
 
-            // Add child transactions if any
+            // OPTIMIZATION NOTE: Sub-transactions are still fetched individually.
+            // For 5 transactions, this is acceptable for now.
             val subTransactions = db.transactionDao().getSubTransactions(transaction.id)
             if (subTransactions.isNotEmpty()) {
                 val divider = View(requireContext())
@@ -458,36 +529,27 @@ class HomeFragment : Fragment() {
         }
     }
 
-    private fun calculateDailyBalance(day: Int, month: Int, year: Int): Double {
-        try {
-            val db = AppDatabase.getInstance(requireContext())
-            val transactionList = db.transactionDao().getAllOnce()
-            var dailyBalance = 0.0
+    private fun calculateDailyBalanceOptimized(transactionList: List<Transaction>, day: Int, month: Int, year: Int): Double {
+        var dailyBalance = 0.0
 
-            val formattedMonth = String.format("%02d", month + 1)
-            val formattedDay = String.format("%02d", day)
-            val targetDate = "$formattedDay/$formattedMonth/$year"
+        val formattedMonth = String.format("%02d", month + 1)
+        val formattedDay = String.format("%02d", day)
+        val targetDate = "$formattedDay/$formattedMonth/$year"
 
-            for (transaction in transactionList) {
-                if (transaction.date == targetDate) {
-                    if (transaction.type.equals("Earn", ignoreCase = true)) {
-                        dailyBalance += transaction.amount
-                    } else if (transaction.type.equals("Spent", ignoreCase = true)) {
-                        dailyBalance -= transaction.amount
-                    }
+        for (transaction in transactionList) {
+            if (transaction.date == targetDate) {
+                if (transaction.type.equals("Earn", ignoreCase = true)) {
+                    dailyBalance += transaction.amount
+                } else if (transaction.type.equals("Spent", ignoreCase = true)) {
+                    dailyBalance -= transaction.amount
                 }
             }
-
-            return dailyBalance
-        } catch (e: Exception) {
-            android.util.Log.e("HomeFragment", "Error calculating daily balance: ${e.message}")
-            return 0.0
         }
+
+        return dailyBalance
     }
 
-    private fun calculateMonthlyExpense(selectedYear: String, selectedMonth: String) {
-        val db = AppDatabase.getInstance(requireContext())
-        val transactionList = db.transactionDao().getAllOnce()
+    private fun calculateMonthlyExpenseOptimized(transactionList: List<Transaction>, selectedYear: String, selectedMonth: String) {
         var totalExpense = 0.0
 
         for (transaction in transactionList) {
@@ -523,20 +585,141 @@ class HomeFragment : Fragment() {
         }
     }
 
+    private fun updateBudgetGoalUI() {
+        val monthId = String.format(Locale.US, "%04d-%02d", currentYear, currentMonth + 1)
+        val budgetGoal = budgetGoalRepository.getOrInitializeBudgetGoal(monthId)
+
+        val budget = budgetGoal.budgetAmount
+        val goal = budgetGoal.savingsGoal
+
+        tvBudgetAmount.text = String.format(Locale.getDefault(), "₹ %.0f", budget)
+        tvBudgetAction.text = if (budget > 0) "Edit" else "Tap to set"
+
+        tvGoalAmount.text = String.format(Locale.getDefault(), "₹ %.0f", goal)
+        tvGoalAction.text = if (goal > 0) "Edit" else "Tap to set"
+
+        // Update Progress Bars
+        val db = AppDatabase.getInstance(requireContext())
+        val allTransactions = db.transactionDao().getAllOnce()
+        val formattedMonth = String.format("%02d", currentMonth + 1)
+        val formattedYear = currentYear.toString()
+
+        var totalSpent = 0.0
+        var totalEarned = 0.0
+
+        for (transaction in allTransactions) {
+            val dateParts = transaction.date.split("/")
+            if (dateParts.size < 3) continue
+            if (dateParts[1] == formattedMonth && dateParts[2] == formattedYear) {
+                if (transaction.type.equals("Spent", ignoreCase = true)) {
+                    totalSpent += transaction.amount
+                } else if (transaction.type.equals("Earn", ignoreCase = true)) {
+                    totalEarned += transaction.amount
+                }
+            }
+        }
+
+        // Budget Progress
+        if (budget > 0) {
+            val spentPercent = (totalSpent / budget.toDouble() * 100).toInt().coerceIn(0, 100)
+            pbBudget.progress = spentPercent
+
+            tvBudgetRemainingPercent.text = "$spentPercent% spent"
+            tvBudgetRemainingPercent.visibility = View.VISIBLE
+            pbBudget.visibility = View.VISIBLE
+        } else {
+            pbBudget.visibility = View.GONE
+            tvBudgetRemainingPercent.visibility = View.GONE
+        }
+
+        // Goal Progress (Savings Goal usually means saving from earnings or net)
+        // Let's assume Goal is "How much of your savings goal have you reached this month?"
+        // Saving = Earnings - Expenses
+        if (goal > 0) {
+            val savings = totalEarned - totalSpent
+            val goalReachedPercent = if (savings > 0) {
+                (savings / goal.toDouble() * 100).toInt().coerceIn(0, 100)
+            } else 0
+            
+            pbGoal.progress = goalReachedPercent
+            val remainingToGoal = 100 - goalReachedPercent
+            tvGoalRemainingPercent.text = if (remainingToGoal > 0) "$remainingToGoal% to go" else "Goal met!"
+            tvGoalRemainingPercent.visibility = View.VISIBLE
+            pbGoal.visibility = View.VISIBLE
+        } else {
+            pbGoal.visibility = View.GONE
+            tvGoalRemainingPercent.visibility = View.GONE
+        }
+    }
+
+    private fun showEditDialog(title: String, type: String) {
+        val monthId = String.format(Locale.US, "%04d-%02d", currentYear, currentMonth + 1)
+        val budgetGoal = budgetGoalRepository.getOrInitializeBudgetGoal(monthId)
+        
+        val currentVal = if (title == "Budget") budgetGoal.budgetAmount else budgetGoal.savingsGoal
+        val input = EditText(requireContext())
+        input.inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        if (currentVal > 0) input.setText(String.format(Locale.getDefault(), "%.0f", currentVal))
+        
+        // Add some margin to the EditText
+        val container = LinearLayout(requireContext())
+        container.orientation = LinearLayout.VERTICAL
+        val params = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        params.setMargins(60, 20, 60, 0)
+        input.layoutParams = params
+        container.addView(input)
+
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle("Set $title")
+            .setMessage("Enter your $title amount")
+            .setView(container)
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+
+        dialog.show()
+
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val text = input.text.toString()
+            val amount = text.toDoubleOrNull() ?: 0.0
+            
+            val updatedGoal = if (title == "Budget") {
+                budgetGoal.copy(budgetAmount = amount)
+            } else {
+                budgetGoal.copy(savingsGoal = amount)
+            }
+            
+            budgetGoalRepository.updateBudgetGoal(updatedGoal)
+            updateBudgetGoalUI()
+            dialog.dismiss()
+        }
+    }
+
+    override fun onSharedPreferenceChanged(sharedPreferences: android.content.SharedPreferences?, key: String?) {
+        // SharedPreferences listener no longer needed for monthly budgets/goals as they are in SQLite
+    }
+
+    override fun onResume() {
+        super.onResume()
+        sharedPrefs.registerOnSharedPreferenceChangeListener(this)
+        // Refresh the calendar and totals
+        generateCalendar()
+        updateBudgetGoalUI()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        sharedPrefs.unregisterOnSharedPreferenceChangeListener(this)
+    }
+
     private fun getMonthName(month: Int): String {
         return arrayOf(
             "January", "February", "March", "April",
             "May", "June", "July", "August",
             "September", "October", "November", "December"
         )[month]
-    }
-
-    override fun onResume() {
-        super.onResume()
-        displayRecentTransactions()
-
-        val formattedMonth = String.format("%02d", currentMonth + 1)
-        val formattedYear = currentYear.toString()
-        calculateMonthlyExpense(formattedYear, formattedMonth)
     }
 }

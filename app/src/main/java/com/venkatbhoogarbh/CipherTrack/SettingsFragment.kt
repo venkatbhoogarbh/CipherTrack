@@ -11,12 +11,12 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
-import android.widget.EditText
 import android.widget.LinearLayout
-import com.google.android.material.switchmaterial.SwitchMaterial
+import com.google.android.material.materialswitch.MaterialSwitch
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 
 class SettingsFragment : Fragment() {
@@ -36,8 +36,12 @@ class SettingsFragment : Fragment() {
 
         sharedPreferences = requireContext().getSharedPreferences("CipherTrackPrefs", Context.MODE_PRIVATE)
 
+        // Update Backup Badge
+        val manager = BackupReminderManager.getInstance(requireContext())
+        view.findViewById<View>(R.id.badgeBackup).visibility = if (manager.isBackupOverdue()) View.VISIBLE else View.GONE
+
         // Dark Mode Switch
-        val darkModeSwitch = view.findViewById<SwitchMaterial>(R.id.darkModeSwitch)
+        val darkModeSwitch = view.findViewById<MaterialSwitch>(R.id.darkModeSwitch)
         val isDarkMode = sharedPreferences.getBoolean("dark_mode", false)
         darkModeSwitch.isChecked = isDarkMode
 
@@ -52,9 +56,20 @@ class SettingsFragment : Fragment() {
             requireActivity().recreate()
         }
 
+        // Security
+        view.findViewById<LinearLayout>(R.id.settingSecurity).setOnClickListener {
+            parentFragmentManager.beginTransaction()
+                .replace(R.id.fragmentContainer, SecurityFragment())
+                .addToBackStack(null)
+                .commit()
+        }
+
         // Backup and Restore
         view.findViewById<LinearLayout>(R.id.settingBackup).setOnClickListener {
-            startActivity(Intent(requireContext(), BackupRestoreActivity::class.java))
+            parentFragmentManager.beginTransaction()
+                .replace(R.id.fragmentContainer, BackupRestoreFragment())
+                .addToBackStack(null)
+                .commit()
         }
 
         // Statistics
@@ -92,21 +107,43 @@ class SettingsFragment : Fragment() {
     }
 
     private fun showClearDataDialog() {
-        val editText = EditText(requireContext())
-        editText.hint = "Type CONFIRM DELETE to proceed"
-        editText.setOnEditorActionListener { _, actionId, event ->
-            if (actionId == EditorInfo.IME_ACTION_DONE ||
-                (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)) {
-                true // Consume the Enter key
-            } else {
-                false
+        val context = requireContext()
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val padding = (24 * resources.displayMetrics.density).toInt()
+            setPadding(padding, padding / 4, padding, 0)
+        }
+
+        val inputLayout = com.google.android.material.textfield.TextInputLayout(
+            context, null, com.google.android.material.R.attr.textInputOutlinedStyle
+        ).apply {
+            hint = "Type CONFIRM DELETE"
+            isErrorEnabled = true
+            boxBackgroundMode = com.google.android.material.textfield.TextInputLayout.BOX_BACKGROUND_OUTLINE
+            setBoxCornerRadii(
+                12f * resources.displayMetrics.density,
+                12f * resources.displayMetrics.density,
+                12f * resources.displayMetrics.density,
+                12f * resources.displayMetrics.density
+            )
+        }
+
+        val editText = com.google.android.material.textfield.TextInputEditText(inputLayout.context).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            filters = arrayOf(android.text.InputFilter.LengthFilter(20))
+            setOnEditorActionListener { _, actionId, event ->
+                actionId == EditorInfo.IME_ACTION_DONE ||
+                        (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
             }
         }
 
-        val dialog = AlertDialog.Builder(requireContext())
+        inputLayout.addView(editText)
+        container.addView(inputLayout)
+
+        val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
             .setTitle("Clear All Data")
-            .setMessage("⚠️ This will delete ALL transactions. This cannot be undone!\n\nType 'CONFIRM DELETE' below to confirm.")
-            .setView(editText)
+            .setMessage("⚠️ This will delete ALL transactions. This cannot be undone!\n\nType 'CONFIRM DELETE' below to confirm.\n")
+            .setView(container)
             .setPositiveButton("Clear", null)
             .setNegativeButton("Cancel", null)
             .create()
@@ -114,23 +151,33 @@ class SettingsFragment : Fragment() {
         dialog.show()
 
         val positiveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-        positiveButton.isEnabled = false
+        positiveButton.isEnabled = true
+        positiveButton.setTextColor(ContextCompat.getColor(context, android.R.color.holo_red_dark))
 
         editText.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
 
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                positiveButton.isEnabled = s.toString() == "CONFIRM DELETE"
+                inputLayout.error = null // Clear errors as user types
             }
 
             override fun afterTextChanged(s: Editable?) {}
         })
 
         positiveButton.setOnClickListener {
-            val db = AppDatabase.getInstance(requireContext())
-            db.transactionDao().deleteAll()
-            Toast.makeText(requireContext(), "All data cleared", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
+            val input = editText.text.toString()
+            val target = "CONFIRM DELETE"
+            
+            if (input.isEmpty()) {
+                inputLayout.error = "Input cannot be empty"
+            } else if (input != target) {
+                inputLayout.error = "Incorrect text. Must match '$target'"
+            } else {
+                val db = AppDatabase.getInstance(requireContext())
+                db.transactionDao().deleteAll()
+                Toast.makeText(requireContext(), "All data cleared", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
         }
     }
 }
