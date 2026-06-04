@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
 import android.widget.EditText
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import android.widget.Toast
@@ -11,8 +12,12 @@ import android.graphics.Color
 import android.content.res.ColorStateList
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.textfield.TextInputLayout
@@ -37,8 +42,11 @@ class AddTransactionActivity : AppCompatActivity() {
     private var allCategories: List<Category> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_add_transaction)
+
+        setupWindowInsets()
 
         val date = intent.getStringExtra("date") ?: return
 
@@ -252,5 +260,14 @@ class AddTransactionActivity : AppCompatActivity() {
         Handler(Looper.getMainLooper()).postDelayed({
             toast.cancel()
         }, durationMs)
+    }
+
+    private fun setupWindowInsets() {
+        val root = findViewById<View>(R.id.addTransactionContent)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.updatePadding(top = systemBars.top, bottom = systemBars.bottom)
+            insets
+        }
     }
 }
