@@ -8,8 +8,14 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import android.widget.Toast
 import android.graphics.Color
+import android.content.res.ColorStateList
 import android.os.Handler
 import android.os.Looper
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.core.widget.doAfterTextChanged
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -20,6 +26,9 @@ class AddTransactionActivity : AppCompatActivity() {
     private lateinit var btnEarn: Button
     private lateinit var btnSpent: Button
     private lateinit var btnSave: Button
+    private lateinit var titleInputLayout: TextInputLayout
+    private lateinit var descriptionInputLayout: TextInputLayout
+    private lateinit var amountInputLayout: TextInputLayout
     private lateinit var categoryChipGroup: com.google.android.material.chip.ChipGroup
     private lateinit var categorySection: android.view.View
 
@@ -33,9 +42,31 @@ class AddTransactionActivity : AppCompatActivity() {
 
         val date = intent.getStringExtra("date") ?: return
 
+        findViewById<ImageView>(R.id.btnBack).setOnClickListener {
+            finish()
+        }
+
+        val tvDate = findViewById<TextView>(R.id.tvDate)
+        val tvDayName = findViewById<TextView>(R.id.tvDayName)
+
+        tvDate.text = date
+        try {
+            val sdf = java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault())
+            val parsedDate = sdf.parse(date)
+            if (parsedDate != null) {
+                val dayFormat = java.text.SimpleDateFormat("EEEE", java.util.Locale.getDefault())
+                tvDayName.text = dayFormat.format(parsedDate)
+            }
+        } catch (e: Exception) {
+            tvDayName.text = ""
+        }
+
         val titleInput = findViewById<EditText>(R.id.titleInput)
         val descriptionInput = findViewById<EditText>(R.id.descriptionInput)
         val amountInput = findViewById<EditText>(R.id.amountInput)
+        titleInputLayout = findViewById(R.id.titleInputLayout)
+        descriptionInputLayout = findViewById(R.id.descriptionInputLayout)
+        amountInputLayout = findViewById(R.id.amountInputLayout)
         categoryChipGroup = findViewById(R.id.categoryChipGroup)
         categorySection = findViewById(R.id.categorySection)
 
@@ -46,9 +77,10 @@ class AddTransactionActivity : AppCompatActivity() {
         // Load categories and initialize default categories if needed
         loadCategoriesAndInitialize()
 
-        // Set initial colors
-        btnEarn.setBackgroundColor(Color.parseColor("#2A2D4A"))
-        btnSpent.setBackgroundColor(Color.parseColor("#2A2D4A"))
+        // Inline Validation: Reset error state on typing
+        titleInput.doAfterTextChanged { titleInputLayout.error = null }
+        descriptionInput.doAfterTextChanged { descriptionInputLayout.error = null }
+        amountInput.doAfterTextChanged { amountInputLayout.error = null }
 
         btnEarn.setOnClickListener {
             selectType("Earn")
@@ -72,13 +104,27 @@ class AddTransactionActivity : AppCompatActivity() {
         selectedType = type
         categorySection.visibility = android.view.View.VISIBLE
 
+        val selectedColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnPrimary, Color.GRAY)
+        val unselectedColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurfaceVariant, Color.LTGRAY)
+        
+        val selectedTextColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnPrimary, Color.WHITE)
+        val unselectedTextColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.BLACK)
+
         if (type == "Earn") {
-            btnEarn.setBackgroundColor(Color.parseColor("#E57373"))
-            btnSpent.setBackgroundColor(Color.parseColor("#2A2D4A"))
+            btnEarn.backgroundTintList = ColorStateList.valueOf(selectedColor)
+            btnEarn.setTextColor(selectedTextColor)
+            
+            btnSpent.backgroundTintList = ColorStateList.valueOf(unselectedColor)
+            btnSpent.setTextColor(unselectedTextColor)
+            
             populateCategoryChips(CategoryType.INCOME)
         } else {
-            btnEarn.setBackgroundColor(Color.parseColor("#2A2D4A"))
-            btnSpent.setBackgroundColor(Color.parseColor("#E57373"))
+            btnEarn.backgroundTintList = ColorStateList.valueOf(unselectedColor)
+            btnEarn.setTextColor(unselectedTextColor)
+            
+            btnSpent.backgroundTintList = ColorStateList.valueOf(selectedColor)
+            btnSpent.setTextColor(selectedTextColor)
+            
             populateCategoryChips(CategoryType.EXPENSE)
         }
 
@@ -130,7 +176,9 @@ class AddTransactionActivity : AppCompatActivity() {
                 setChipBackgroundColorResource(R.color.chip_background_color)
                 setChipStrokeColorResource(R.color.chip_stroke_color)
                 chipStrokeWidth = 2f
-                setTextColor(Color.WHITE)
+                
+                // Theme-aware text color
+                setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, Color.BLACK))
                 
                 setOnCheckedChangeListener { _, isChecked ->
                     if (isChecked) {
@@ -146,30 +194,34 @@ class AddTransactionActivity : AppCompatActivity() {
 
     private fun saveTransaction(title: String, description: String, amountText: String, date: String) {
         val amount = amountText.toDoubleOrNull()
+        var isValid = true
+
         if (title.trim().isBlank()) {
-            showMessage("REQUIRED: Please enter a transaction title")
-            return
+            titleInputLayout.error = "Transaction title is required"
+            isValid = false
         }
 
         if (amount == null || amount <= 0) {
-            showMessage("REQUIRED: Please enter a valid amount")
-            return
+            amountInputLayout.error = "Please enter a valid amount"
+            isValid = false
         }
 
         if (selectedType == null) {
-            showMessage("REQUIRED: Please select Income or Expense")
-            return
+            Toast.makeText(this, "Please select Income or Expense", Toast.LENGTH_SHORT).show()
+            isValid = false
         }
 
         // DOUBLE CHECK: Ensure a category chip is actually selected
         if (selectedCategoryId == null) {
-            showMessage("REQUIRED: You must select a category for this transaction")
+            Toast.makeText(this, "Please select a category", Toast.LENGTH_SHORT).show()
             
             // Shake the category section or scroll to it to highlight the requirement
             categorySection.requestFocus()
-            return
+            isValid = false
         }
         
+        if (!isValid) return
+
         // Use a default title if empty
         val finalTitle = if (title.isBlank()) "Transaction" else title
 
@@ -178,7 +230,7 @@ class AddTransactionActivity : AppCompatActivity() {
                 date = date,
                 title = finalTitle,
                 description = description,
-                amount = amount,
+                amount = amount!!,
                 type = selectedType!!,
                 categoryId = selectedCategoryId
             )
@@ -191,10 +243,6 @@ class AddTransactionActivity : AppCompatActivity() {
                 finish()
             }
         }
-    }
-
-    private fun showMessage(message: String) {
-        showCustomToast(message, 1500)
     }
 
     private fun showCustomToast(message: String, durationMs: Long) {
