@@ -85,6 +85,7 @@ fun DonutChart(
             maxItemsInEachRow = Int.MAX_VALUE
         ) {
             data.forEach { category ->
+                val percentage = if (totalAmount > 0) (category.amount / totalAmount * 100).toInt() else 0
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 8.dp)
@@ -96,7 +97,7 @@ fun DonutChart(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = category.category,
+                        text = "${category.category} ($percentage%)",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (isDarkMode) Color.White else Color.Black
                     )
