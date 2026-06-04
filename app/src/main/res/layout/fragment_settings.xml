@@ -75,13 +75,11 @@
                         android:textColor="@color/settings_text_primary"
                         android:layout_marginStart="16dp" />
 
-                    <com.google.android.material.switchmaterial.SwitchMaterial
+                    <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/darkModeSwitch"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        app:thumbTint="@color/switch_thumb_color"
-                        app:trackTint="@color/switch_track_color" />
+                        android:layout_marginStart="8dp" />
 
                 </LinearLayout>
 
@@ -99,6 +97,7 @@
                 app:cardUseCompatPadding="true">
 
                 <LinearLayout
+                    android:id="@+id/settingSecurity"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
@@ -126,7 +125,7 @@
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
-                        android:src="@android:drawable/ic_menu_more"
+                        android:src="@drawable/outline_keyboard_arrow_right_24"
                         android:tint="#AAAAAA" />
 
                 </LinearLayout>
@@ -154,11 +153,24 @@
                     android:clickable="true"
                     android:focusable="true">
 
-                    <ImageView
-                        android:layout_width="32dp"
-                        android:layout_height="32dp"
-                        android:src="@android:drawable/ic_menu_save"
-                        android:tint="@color/settings_icon_tint" />
+                    <FrameLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content">
+
+                        <ImageView
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:src="@android:drawable/ic_menu_save"
+                            android:tint="@color/settings_icon_tint" />
+
+                        <View
+                            android:id="@+id/badgeBackup"
+                            android:layout_width="8dp"
+                            android:layout_height="8dp"
+                            android:layout_gravity="top|end"
+                            android:background="@drawable/badge_dot"
+                            android:visibility="gone" />
+                    </FrameLayout>
 
                     <TextView
                         android:layout_width="0dp"
@@ -172,7 +184,7 @@
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
-                        android:src="@android:drawable/ic_menu_more"
+                        android:src="@drawable/outline_keyboard_arrow_right_24"
                         android:tint="#AAAAAA" />
 
                 </LinearLayout>
@@ -221,7 +233,7 @@
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
-                        android:src="@android:drawable/ic_menu_more"
+                        android:src="@drawable/outline_keyboard_arrow_right_24"
                         android:tint="#AAAAAA" />
 
                 </LinearLayout>
@@ -267,7 +279,7 @@
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
-                        android:src="@android:drawable/ic_menu_more"
+                        android:src="@drawable/outline_keyboard_arrow_right_24"
                         android:tint="#AAAAAA" />
 
                 </LinearLayout>
@@ -313,7 +325,7 @@
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
-                        android:src="@android:drawable/ic_menu_more"
+                        android:src="@drawable/outline_keyboard_arrow_right_24"
                         android:tint="#AAAAAA" />
 
                 </LinearLayout>

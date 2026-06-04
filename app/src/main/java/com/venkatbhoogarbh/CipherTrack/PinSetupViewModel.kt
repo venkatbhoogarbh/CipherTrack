@@ -22,8 +22,12 @@ sealed class PinSetupUiState {
 
 class PinSetupViewModel : ViewModel() {
 
-    // The current digits entered by the user
+    // The current digits entered by the user (PIN) or Recovery Key
     var currentPinInput by mutableStateOf("")
+        private set
+
+    // Recovery Key input
+    var recoveryKeyInput by mutableStateOf("")
         private set
 
     // Flag for recovery bypass
@@ -82,7 +86,12 @@ class PinSetupViewModel : ViewModel() {
     data class RecoveryKeyData(val rawKey: String, val hyphenatedKey: String, val positions: List<Int>)
 
     fun onKeyClick(digit: String) {
-        if (uiState is PinSetupUiState.RecoveryKeyMode || uiState is PinSetupUiState.RecoveryEntryMode) return
+        if (uiState is PinSetupUiState.RecoveryKeyMode) return
+        
+        if (uiState is PinSetupUiState.RecoveryEntryMode) {
+            // Keys from scrambled keypad are not used in RecoveryEntryMode which uses text input
+            return
+        }
         
         if (uiState is PinSetupUiState.Error) {
             uiState = if (SecureStorage.isOnboardingComplete()) 
@@ -160,6 +169,10 @@ class PinSetupViewModel : ViewModel() {
         onResetLayout()
     }
 
+    fun onRecoveryKeyInputChange(value: String) {
+        recoveryKeyInput = value.uppercase()
+    }
+
     fun onContinue(onSuccess: () -> Unit) {
         when (val state = uiState) {
             is PinSetupUiState.AlreadyConfigured -> {
@@ -231,11 +244,18 @@ class PinSetupViewModel : ViewModel() {
                 }
             }
             is PinSetupUiState.RecoveryEntryMode -> {
-                // To be implemented: Recovery flow using the key
-                // For now, let's just allow it if it matches the saved key
                 val savedKey = SecureStorage.getRecoveryKey()
-                if (currentPinInput == savedKey) { // This is just a placeholder, currentPinInput is for PIN
-                    // ...
+                // Normalize both for comparison (remove hyphens, uppercase)
+                val normalizedInput = recoveryKeyInput.replace("-", "").trim()
+                val normalizedSaved = savedKey?.replace("-", "")?.trim()
+                
+                if (normalizedInput.isNotEmpty() && normalizedInput == normalizedSaved) {
+                    SecureStorage.resetFailedAttempts()
+                    isUnlockedViaRecovery = true
+                    uiState = PinSetupUiState.Success
+                    onSuccess()
+                } else {
+                    uiState = PinSetupUiState.Error("Invalid Recovery Key. Please try again.")
                 }
             }
             is PinSetupUiState.Error -> {

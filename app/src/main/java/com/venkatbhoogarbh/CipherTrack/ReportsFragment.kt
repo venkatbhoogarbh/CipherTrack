@@ -39,7 +39,4 @@ class ReportsFragment : Fragment() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-    }
 }

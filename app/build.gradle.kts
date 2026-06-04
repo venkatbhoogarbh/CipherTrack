@@ -65,9 +65,6 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.8.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
-    // ML Kit Text Recognition (unbundled for smaller app size)
-    implementation("com.google.mlkit:text-recognition:16.0.0")
-
     // LiteRT GenAI for Gemma-2B-IT
     implementation("com.google.mediapipe:tasks-genai:0.10.35")
 }

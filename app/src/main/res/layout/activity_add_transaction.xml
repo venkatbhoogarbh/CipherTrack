@@ -4,13 +4,63 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:fitsSystemWindows="true">
+    android:layout_height="match_parent">
 
     <LinearLayout
+        android:id="@+id/addTransactionContent"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:background="?android:attr/windowBackground">
+
+        <!-- Custom Top Bar -->
+        <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_height="80dp"
+            android:background="?attr/colorSecondary"
+            android:paddingTop="12dp">
+
+            <ImageView
+                android:id="@+id/btnBack"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:src="@drawable/outline_keyboard_arrow_left_24"
+                android:padding="12dp"
+                android:layout_centerVertical="true"
+                android:layout_marginStart="16dp"
+                app:tint="#FFFFFF"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_centerInParent="true"
+                android:gravity="center">
+
+                <TextView
+                    android:id="@+id/tvDate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="02/06/2026"
+                    android:textColor="#FFFFFF"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvDayName"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Tuesday"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:alpha="0.9" />
+
+            </LinearLayout>
+
+        </RelativeLayout>
 
         <!-- Content -->
         <ScrollView
@@ -25,53 +75,80 @@
                 android:layout_height="wrap_content">
 
                 <!-- 1. Transaction Name -->
-                <EditText
-                    android:id="@+id/titleInput"
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/titleInputLayout"
+                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                     android:layout_width="match_parent"
-                    android:layout_height="60dp"
-                    android:hint="Transaction Name"
-                    android:background="@drawable/input_border"
+                    android:layout_height="wrap_content"
                     android:layout_marginStart="10dp"
                     android:layout_marginEnd="10dp"
-                    android:paddingStart="25dp"
                     android:layout_marginTop="10dp"
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#808080"
-                    tools:ignore="HardcodedText,RtlSymmetry,TextFields"
-                    android:importantForAutofill="no" />
+                    app:errorEnabled="true"
+                    app:hintTextColor="?attr/colorPrimary"
+                    app:boxStrokeColor="?attr/colorPrimary">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/titleInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="60dp"
+                        android:hint="Transaction Name"
+                        android:paddingStart="25dp"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textColorHint="?attr/colorOnSurfaceVariant"
+                        tools:ignore="HardcodedText,RtlSymmetry,TextFields"
+                        android:importantForAutofill="no" />
+                </com.google.android.material.textfield.TextInputLayout>
 
                 <!-- 2. Description -->
-                <EditText
-                    android:id="@+id/descriptionInput"
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/descriptionInputLayout"
+                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                     android:layout_width="match_parent"
-                    android:layout_height="60dp"
-                    android:hint="Description"
-                    android:background="@drawable/input_border"
+                    android:layout_height="wrap_content"
                     android:layout_marginStart="10dp"
                     android:layout_marginEnd="10dp"
-                    android:paddingStart="25dp"
                     android:layout_marginTop="20dp"
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#808080"
-                    tools:ignore="HardcodedText,RtlSymmetry,TextFields"
-                    android:importantForAutofill="no" />
+                    app:errorEnabled="true"
+                    app:hintTextColor="?attr/colorPrimary"
+                    app:boxStrokeColor="?attr/colorPrimary">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/descriptionInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="60dp"
+                        android:hint="Description"
+                        android:paddingStart="25dp"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textColorHint="?attr/colorOnSurfaceVariant"
+                        tools:ignore="HardcodedText,RtlSymmetry,TextFields"
+                        android:importantForAutofill="no" />
+                </com.google.android.material.textfield.TextInputLayout>
 
                 <!-- 3. Amount -->
-                <EditText
-                    android:id="@+id/amountInput"
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/amountInputLayout"
+                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                     android:layout_width="match_parent"
-                    android:layout_height="60dp"
-                    android:hint="Amount"
-                    android:background="@drawable/input_border"
-                    android:paddingStart="25dp"
-                    android:inputType="numberDecimal"
-                    android:layout_marginTop="20dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginStart="10dp"
                     android:layout_marginEnd="10dp"
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#808080"
-                    tools:ignore="HardcodedText,RtlSymmetry"
-                    android:importantForAutofill="no" />
+                    android:layout_marginTop="20dp"
+                    app:errorEnabled="true"
+                    app:hintTextColor="?attr/colorPrimary"
+                    app:boxStrokeColor="?attr/colorPrimary">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/amountInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="60dp"
+                        android:hint="Amount"
+                        android:paddingStart="25dp"
+                        android:inputType="numberDecimal"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textColorHint="?attr/colorOnSurfaceVariant"
+                        tools:ignore="HardcodedText,RtlSymmetry"
+                        android:importantForAutofill="no" />
+                </com.google.android.material.textfield.TextInputLayout>
 
                 <!-- 4. Type Selection -->
                 <LinearLayout
@@ -86,8 +163,8 @@
                         android:layout_width="140dp"
                         android:layout_height="50dp"
                         android:text="Income"
-                        android:backgroundTint="#2A2D4A"
-                        android:textColor="#FFFFFF"
+                        android:backgroundTint="?attr/colorSurfaceVariant"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="14sp"
                         android:layout_marginEnd="10dp"
                         tools:ignore="HardcodedText" />
@@ -97,8 +174,8 @@
                         android:layout_width="140dp"
                         android:layout_height="50dp"
                         android:text="Expense"
-                        android:backgroundTint="#2A2D4A"
-                        android:textColor="#FFFFFF"
+                        android:backgroundTint="?attr/colorSurfaceVariant"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="14sp"
                         tools:ignore="HardcodedText" />
 
@@ -118,7 +195,7 @@
                         android:layout_height="wrap_content"
                         android:text="Category — Compulsory"
                         android:textSize="14sp"
-                        android:textColor="#FFFFFF"
+                        android:textColor="?attr/colorOnSurface"
                         android:layout_marginTop="25dp"
                         android:layout_marginStart="15dp"
                         android:layout_marginEnd="15dp"
@@ -142,8 +219,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="60dp"
                     android:text="Save Transaction"
-                    android:backgroundTint="#0CA3AA"
-                    android:textColor="#FFFFFF"
+                    android:backgroundTint="?attr/colorSecondary"
+                    android:textColor="?attr/colorOnSecondary"
                     android:layout_marginTop="40dp"
                     android:layout_marginStart="10dp"
                     android:layout_marginEnd="10dp"

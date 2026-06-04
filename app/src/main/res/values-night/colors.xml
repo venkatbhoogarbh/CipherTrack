@@ -10,4 +10,9 @@
     <color name="settings_icon_tint">#00BCD4</color>
     <color name="bottom_nav_icon">#B0B0B0</color>
     <color name="bottom_nav_icon_selected">#FFFFFF</color>
+    <color name="chat_bubble_user">#00BCD4</color>
+    <color name="chat_bubble_ai">#2C2C2C</color>
+    <color name="chat_text_user">#000000</color>
+    <color name="chat_text_ai">#FFFFFF</color>
+    <color name="nav_highlight">#3D5A5A</color>
 </resources>

@@ -9,7 +9,13 @@
     <color name="bottom_nav_background">#E8E8E8</color>
     <color name="settings_item_background">#FFFFFF</color>
     <color name="settings_text_primary">#212121</color>
+    <color name="settings_text_secondary">#757575</color>
     <color name="settings_icon_tint">#00838F</color>
     <color name="bottom_nav_icon">#757575</color>
     <color name="bottom_nav_icon_selected">#212121</color>
+    <color name="chat_bubble_user">#00838F</color>
+    <color name="chat_bubble_ai">#FFFFFF</color>
+    <color name="chat_text_user">#FFFFFF</color>
+    <color name="chat_text_ai">#212121</color>
+    <color name="nav_highlight">#B2DFDB</color>
 </resources>

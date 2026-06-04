@@ -5,6 +5,7 @@
     android:viewportHeight="160">
 
     <path
+        android:name="shackle"
         android:pathData="M35,80 L35,35 Q35,10 50,10 Q65,10 65,35 L65,45"
         android:strokeColor="#00838F"
         android:strokeWidth="10"
