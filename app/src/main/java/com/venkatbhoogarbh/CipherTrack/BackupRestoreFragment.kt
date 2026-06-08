@@ -24,6 +24,9 @@ import android.widget.TextView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class BackupRestoreFragment : Fragment() {
 
@@ -79,7 +82,7 @@ class BackupRestoreFragment : Fragment() {
 
         val dialog = AlertDialog.Builder(requireContext())
             .setTitle("Encrypt your Backup")
-            .setMessage("⚠\uFE0FWarning: Secure your backup with a strong password (8+ characters, including symbols and numbers). For your privacy, there is no way to recover your data if the password is forgotten.")
+            .setMessage("⚠\uFE0FWarning: Secure your backup with a strong password (6+ characters). Must include A-Z, a-z, 0-9, and a symbol (!\"#$%&'...). For your privacy, there is no way to recover your data if the password is forgotten.")
             .setView(dialogView)
             .setPositiveButton("Encrypt", null)
             .setNegativeButton("Cancel", null)
@@ -89,8 +92,9 @@ class BackupRestoreFragment : Fragment() {
             val positiveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
             positiveButton.setOnClickListener {
                 val password = passwordInput.text.toString()
-                if (password.isEmpty()) {
-                    passwordInputLayout.error = "Password cannot be empty"
+                val error = validatePassword(password)
+                if (error != null) {
+                    passwordInputLayout.error = error
                     return@setOnClickListener
                 }
 
@@ -100,7 +104,9 @@ class BackupRestoreFragment : Fragment() {
                             AppDatabase.closeDatabase()
                         }
 
-                        val fileName = "CipherTrack_Backup_${System.currentTimeMillis()}.db.enc"
+                        val sdf = SimpleDateFormat("dd.MM.yyyy_HH.mm", Locale.getDefault())
+                        val formattedDate = sdf.format(Date())
+                        val fileName = "CipherTrack_Backup_$formattedDate.db.enc"
                         val contentValues = ContentValues().apply {
                             put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                             put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
@@ -124,6 +130,18 @@ class BackupRestoreFragment : Fragment() {
         }
 
         dialog.show()
+    }
+
+    private fun validatePassword(password: String): String? {
+        if (password.length < 6) return "Password must be at least 6 characters"
+        if (!password.any { it.isUpperCase() }) return "Must have at least one uppercase letter (A-Z)"
+        if (!password.any { it.isLowerCase() }) return "Must have at least one lowercase letter (a-z)"
+        if (!password.any { it.isDigit() }) return "Must have at least one digit (0-9)"
+
+        val symbols = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+        if (!password.any { symbols.contains(it) }) return "Must have at least one symbol"
+
+        return null // Valid
     }
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
