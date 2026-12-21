@@ -7,6 +7,9 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import android.content.Context
 import android.util.Log
+import java.io.File
+
+class DatabaseRecoveryRequiredException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
 @Database(entities = [Transaction::class, Category::class, BudgetGoal::class], version = 4)
 @androidx.room.TypeConverters(Converters::class)
@@ -19,7 +22,7 @@ abstract class AppDatabase : RoomDatabase() {
         private const val TAG = "AppDatabase"
         @Volatile private var INSTANCE: AppDatabase? = null
 
-        private val MIGRATION_2_3 = object : Migration(2, 3) {
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 // 1. Create categories table
                 database.execSQL(
@@ -86,7 +89,7 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_3_4 = object : Migration(3, 4) {
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL(
                     """
@@ -103,18 +106,19 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
-                // Check if we need to wait for security check (optional, but safer)
-                // For now, let's focus on the encryption mismatch crash.
-                
                 try {
                     initializeDatabase(context)
                 } catch (e: Exception) {
                     val message = e.message ?: ""
-                    if (message.contains("file is not a database") || message.contains("file is encrypted or is not a database")) {
-                        Log.e(TAG, "Database corruption or key mismatch detected! Attempting recovery...", e)
-                        recoverFromCorruption(context)
-                        // Try one more time after recovery
-                        initializeDatabase(context)
+                    val dbFile = context.getDatabasePath("CipherTrack_db")
+
+                    if (dbFile.exists() && (message.contains("file is not a database") || message.contains("file is encrypted or is not a database") || message.contains("sqlcipher") || message.contains("decryption"))) {
+                        Log.e(TAG, "Encrypted database open failure detected. Preserving data and requiring user-facing recovery...", e)
+                        // NEVER delete database file or keys automatically!
+                        throw DatabaseRecoveryRequiredException(
+                            "Existing database could not be decrypted or opened. Please restore from an encrypted backup.",
+                            e
+                        )
                     } else {
                         Log.e(TAG, "Fatal database initialization error: ${e.message}", e)
                         throw e
@@ -126,6 +130,31 @@ abstract class AppDatabase : RoomDatabase() {
         private fun initializeDatabase(context: Context): AppDatabase {
             // Wait for environment check to complete (max 1 second)
             SecurityManager.waitForCheck(1000)
+
+            val dbFile = context.getDatabasePath("CipherTrack_db")
+            val bakFile = File(dbFile.absolutePath + ".bak")
+            val restoreState = DatabaseBackupUtil.getRestoreState(context)
+
+            if (restoreState == DatabaseBackupUtil.RestoreState.RECOVERY_REQUIRED) {
+                throw DatabaseRecoveryRequiredException("Application is in recovery-required state due to an incomplete database operation.")
+            }
+
+            // Handle missing live database when .bak or restore artifacts exist
+            if (!dbFile.exists()) {
+                if (bakFile.exists()) {
+                    Log.w(TAG, "Live database missing but .bak backup found! Restoring from .bak...")
+                    try {
+                        bakFile.copyTo(dbFile, overwrite = true)
+                        bakFile.delete()
+                        DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Failed to restore from .bak during startup recovery", e)
+                        throw DatabaseRecoveryRequiredException("Database missing and .bak recovery failed: ${e.message}", e)
+                    }
+                } else if (restoreState != DatabaseBackupUtil.RestoreState.NONE && restoreState != DatabaseBackupUtil.RestoreState.COMPLETE) {
+                    throw DatabaseRecoveryRequiredException("Interrupted database operation detected (state: $restoreState). Recovery required.")
+                }
+            }
 
             // If environment is compromised, avoid initializing a persistent DB to prevent crashes.
             // Build an in-memory DB as a safe fallback (non-persistent, ephemeral).
@@ -141,21 +170,20 @@ abstract class AppDatabase : RoomDatabase() {
 
             // Initialize the hardware-backed encryption key
             DatabaseKeyManager.initializeKey(context)
-            
 
             val passphrase = DatabaseKeyManager.getKeyAsPassphrase(context)
             if (passphrase == null) {
                 throw IllegalStateException("Failed to retrieve database encryption key from AndroidKeyStore")
             }
 
-            // Create Room database builder
-            val builder = Room.databaseBuilder(context, AppDatabase::class.java, "CipherTrack_db")
-                .allowMainThreadQueries()
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
-                .fallbackToDestructiveMigration()
-
-            // Try to use SupportFactory if available
             try {
+                // Create Room database builder
+                val builder = Room.databaseBuilder(context, AppDatabase::class.java, "CipherTrack_db")
+                    .allowMainThreadQueries()
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    .fallbackToDestructiveMigration()
+
+                // Mandatory SQLCipher SupportFactory configuration (Fail-Closed)
                 val supportFactoryClass = Class.forName("net.sqlcipher.database.SupportFactory")
                 val constructor = supportFactoryClass.getConstructor(ByteArray::class.java)
                 val factory = constructor.newInstance(passphrase)
@@ -166,48 +194,19 @@ abstract class AppDatabase : RoomDatabase() {
                 )
                 openHelperFactoryMethod.invoke(builder, factory)
 
+                val db = builder.build()
                 
+                // Trigger actual database open to catch encryption errors early
+                db.openHelper.writableDatabase
+                
+                INSTANCE = db
+                return db
             } catch (e: Exception) {
-                Log.w(TAG, "Could not configure SupportFactory: ${e.message}. Database will use unencrypted storage.")
-            }
-
-            val db = builder.build()
-            
-            // Trigger actual database open to catch encryption errors early
-            db.openHelper.writableDatabase
-            
-            INSTANCE = db
-            return db
-        }
-
-        private fun recoverFromCorruption(context: Context) {
-            synchronized(this) {
-                try {
-                    Log.w(TAG, "Initiating synchronized database recovery flow...")
-                    
-                    // 1. Force close and nullify current instance
-                    closeDatabase()
-                    
-                    // 2. Safely delete the database file and its journals
-                    val dbName = "CipherTrack_db"
-                    val deleted = context.deleteDatabase(dbName)
-                    
-                    if (deleted) {
-                        Log.w(TAG, "✓ Main database file '$dbName' deleted.")
-                    } else {
-                        Log.e(TAG, "⚠️ Failed to delete database file or it didn't exist.")
-                    }
-                    
-                    // 3. Reset the encryption keys (also synchronized)
-                    DatabaseKeyManager.deleteKey(context)
-                    Log.w(TAG, "✓ Encryption keys reset for recovery.")
-                    
-                    // Small delay to allow file system to settle on some devices
-                    Thread.sleep(100)
-                    
-                } catch (e: Exception) {
-                    Log.e(TAG, "Fatal error during recovery: ${e.message}", e)
-                }
+                Log.e(TAG, "Critical database initialization failure: ${e.message}", e)
+                throw if (e is IllegalStateException) e else IllegalStateException("Failed to initialize encrypted database: ${e.message}", e)
+            } finally {
+                // Securely zero out key buffer in memory
+                passphrase.fill(0)
             }
         }
 

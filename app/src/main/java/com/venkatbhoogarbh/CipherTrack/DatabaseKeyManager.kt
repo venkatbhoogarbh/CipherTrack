@@ -13,6 +13,9 @@ object DatabaseKeyManager {
     private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
     private const val KEY_SIZE = 256
     private const val TAG = "DatabaseKeyManager"
+    private const val NEW_PREFS_NAME = "cipher_track_db_keys"
+    private const val LEGACY_PREFS_NAME = "cipher_track_secure_prefs"
+    private const val KEY_DB_PASSPHRASE = "encrypted_db_passphrase"
 
     /**
      * Initializes the hardware-backed encryption key if it doesn't already exist.
@@ -26,13 +29,10 @@ object DatabaseKeyManager {
 
             // Check if key already exists
             if (keyStore.containsAlias(KEY_ALIAS)) {
-                
                 return
             }
 
-            
             generateHardwareBackedKey()
-            
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize key: ${e.message}", e)
             throw e
@@ -47,22 +47,16 @@ object DatabaseKeyManager {
         // 1. Try StrongBox-backed key (Highest Security)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
-                
                 generateKeyInternal(useStrongBox = true)
-                
                 return
             } catch (e: Exception) {
-                // Catching generic Exception because StrongBoxUnavailableException might be 
-                // wrapped or reported as a ProviderException/Keystore error -68.
                 Log.w(TAG, "StrongBox unavailable or failed: ${e.message}. Falling back to TEE.")
             }
         }
 
         // 2. Try TEE-backed hardware key (Standard Hardware Security)
         try {
-            
             generateKeyInternal(useStrongBox = false)
-            
         } catch (e: Exception) {
             Log.e(TAG, "Critical failure: TEE key generation failed: ${e.message}", e)
             throw e
@@ -90,14 +84,9 @@ object DatabaseKeyManager {
     }
 
     /**
-     * Safely retrieves the hardware-backed key as a ByteArray passphrase.
-     * This can be used with SQLCipher or Room database factory.
-     *
-     * @return The key material as ByteArray, or null if key doesn't exist
-     */
-    /**
      * Safely retrieves the database encryption key by decrypting a locally stored passphrase
-     * using the hardware-backed AndroidKeyStore key.
+     * using the hardware-backed AndroidKeyStore key. Performs safe, idempotent migration
+     * from the legacy namespace (`cipher_track_secure_prefs`) to the dedicated namespace (`cipher_track_db_keys`).
      *
      * @return The 32-byte database passphrase, or null if initialization fails.
      */
@@ -119,12 +108,32 @@ object DatabaseKeyManager {
                 return null
             }
 
-            val sharedPrefs = context.getSharedPreferences("cipher_track_secure_prefs", Context.MODE_PRIVATE)
-            val encryptedKeyData = sharedPrefs.getString("encrypted_db_passphrase", null)
+            val newPrefs = context.getSharedPreferences(NEW_PREFS_NAME, Context.MODE_PRIVATE)
+            val legacyPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+
+            var encryptedKeyData = newPrefs.getString(KEY_DB_PASSPHRASE, null)
+
+            // Crash-safe, idempotent migration from legacy shared preferences namespace
+            if (encryptedKeyData == null && legacyPrefs.contains(KEY_DB_PASSPHRASE)) {
+                val legacyData = legacyPrefs.getString(KEY_DB_PASSPHRASE, null)
+                if (legacyData != null) {
+                    // Write to new dedicated preferences file synchronously
+                    newPrefs.edit().putString(KEY_DB_PASSPHRASE, legacyData).commit()
+
+                    // Verify write success
+                    if (newPrefs.getString(KEY_DB_PASSPHRASE, null) == legacyData) {
+                        // Clear legacy entry only after successful copy & verification
+                        legacyPrefs.edit().remove(KEY_DB_PASSPHRASE).commit()
+                        encryptedKeyData = legacyData
+                        Log.i(TAG, "Successfully migrated database passphrase to dedicated namespace ($NEW_PREFS_NAME).")
+                    } else {
+                        Log.w(TAG, "Migration write verification failed; keeping legacy entry as fallback.")
+                        encryptedKeyData = legacyData
+                    }
+                }
+            }
 
             if (encryptedKeyData == null) {
-                
-
                 // 1. Generate a strong, random 256-bit (32 bytes) passphrase for SQLCipher
                 val randomPassphrase = ByteArray(32).apply { java.security.SecureRandom().nextBytes(this) }
 
@@ -138,11 +147,10 @@ object DatabaseKeyManager {
                 val ivString = android.util.Base64.encodeToString(iv, android.util.Base64.DEFAULT)
                 val encryptedString = android.util.Base64.encodeToString(encryptedBytes, android.util.Base64.DEFAULT)
 
-                sharedPrefs.edit()
-                    .putString("encrypted_db_passphrase", "$ivString:$encryptedString")
+                newPrefs.edit()
+                    .putString(KEY_DB_PASSPHRASE, "$ivString:$encryptedString")
                     .apply()
 
-                
                 randomPassphrase
             } else {
                 // 4. Split and decode the stored IV and encrypted ciphertext
@@ -156,7 +164,6 @@ object DatabaseKeyManager {
                 cipher.init(javax.crypto.Cipher.DECRYPT_MODE, secretKey, spec)
 
                 val decryptedPassphrase = cipher.doFinal(encryptedBytes)
-                
                 decryptedPassphrase
             }
         } catch (e: Exception) {
@@ -183,7 +190,6 @@ object DatabaseKeyManager {
 
     /**
      * Deletes the hardware-backed key from AndroidKeyStore and the encrypted passphrase from SharedPreferences.
-     * Warning: This will make existing encrypted data unreadable and is intended for recovery from corruption.
      */
     @Synchronized
     fun deleteKey(context: Context) {
@@ -193,13 +199,13 @@ object DatabaseKeyManager {
             
             if (keyStore.containsAlias(KEY_ALIAS)) {
                 keyStore.deleteEntry(KEY_ALIAS)
-                
             }
-            
-            val sharedPrefs = context.getSharedPreferences("cipher_track_secure_prefs", Context.MODE_PRIVATE)
-            sharedPrefs.edit().remove("encrypted_db_passphrase").apply()
-            
-            
+
+            val newPrefs = context.getSharedPreferences(NEW_PREFS_NAME, Context.MODE_PRIVATE)
+            val legacyPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+
+            newPrefs.edit().remove(KEY_DB_PASSPHRASE).apply()
+            legacyPrefs.edit().remove(KEY_DB_PASSPHRASE).apply()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to delete key/passphrase: ${e.message}", e)
         }
@@ -240,4 +246,3 @@ object DatabaseKeyManager {
         }
     }
 }
-
