@@ -1,5 +1,6 @@
 package com.venkatbhoogarbh.CipherTrack
 
+import android.content.Context
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -16,7 +17,7 @@ import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.io.File
-
+import androidx.compose.runtime.snapshotFlow
 class AdvancedAiChatFragment : Fragment() {
 
     private val viewModel: AIViewModel by activityViewModels()
@@ -40,11 +41,27 @@ class AdvancedAiChatFragment : Fragment() {
         etInput = view.findViewById(R.id.etInput)
         btnSend = view.findViewById(R.id.btnSend)
 
-        adapter = ChatAdapter(viewModel.chatMessages)
+        adapter = ChatAdapter(viewModel.aiMessages)
         rvChat.layoutManager = LinearLayoutManager(requireContext()).apply { stackFromEnd = true }
         rvChat.adapter = adapter
 
-        val modelFile = File(requireContext().getExternalFilesDir(null), "gemma-2b-it-gpu-int4.bin")
+        // Set swap button visibility and listener
+        (requireActivity() as? MainActivity)?.let { main ->
+            main.setSwapButtonVisible(true)
+            main.setOnSwapClickListener {
+                if (!isAdded || isStateSaved) return@setOnSwapClickListener
+                
+                requireContext().getSharedPreferences("CipherTrackAI", Context.MODE_PRIVATE)
+                    .edit().putString("engine_choice", "STANDARD").apply()
+                
+                parentFragmentManager.beginTransaction()
+                    .setCustomAnimations(R.anim.slide_in_left, R.anim.slide_out_right)
+                    .replace(R.id.fragmentContainer, CommandConsoleFragment())
+                    .commitAllowingStateLoss()
+            }
+        }
+
+        val modelFile = File(requireContext().filesDir, "gemma3-1B-it-int4.task")
         viewModel.initAdvancedAi(modelFile.absolutePath)
 
         btnSend.setOnClickListener {
@@ -52,8 +69,16 @@ class AdvancedAiChatFragment : Fragment() {
             if (text.isNotBlank()) {
                 viewModel.generateAiResponse(text)
                 etInput.setText("")
-                adapter.notifyDataSetChanged()
-                rvChat.scrollToPosition(viewModel.chatMessages.size - 1)
+            }
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // Observe chat list changes
+                snapshotFlow { viewModel.aiMessages.size } // or kotlinMessages.size
+                    .collectLatest {
+                        adapter.notifyDataSetChanged()
+                        if (it > 0) rvChat.scrollToPosition(it - 1)
+                    }
             }
         }
 
@@ -62,9 +87,9 @@ class AdvancedAiChatFragment : Fragment() {
                 viewModel.isGenerating.collectLatest { isGenerating ->
                     btnSend.isEnabled = !isGenerating
                     etInput.isEnabled = !isGenerating
-                    if (!isGenerating && viewModel.chatMessages.isNotEmpty()) {
+                    if (!isGenerating && viewModel.aiMessages.isNotEmpty()) {
                         adapter.notifyDataSetChanged()
-                        rvChat.smoothScrollToPosition(viewModel.chatMessages.size - 1)
+                        rvChat.smoothScrollToPosition(viewModel.aiMessages.size - 1)
                     }
                 }
             }

@@ -175,6 +175,7 @@ class SettingsFragment : Fragment() {
             } else {
                 val db = AppDatabase.getInstance(requireContext())
                 db.transactionDao().deleteAll()
+                db.budgetGoalDao().deleteAll()
                 Toast.makeText(requireContext(), "All data cleared", Toast.LENGTH_SHORT).show()
                 dialog.dismiss()
             }

@@ -15,4 +15,7 @@ interface BudgetGoalDao {
 
     @Query("SELECT * FROM budget_goals ORDER BY monthId DESC LIMIT 1")
     fun getLastMonthBudget(): BudgetGoal?
+
+    @Query("DELETE FROM budget_goals")
+    fun deleteAll()
 }

@@ -397,7 +397,7 @@ class HomeFragment : Fragment(), android.content.SharedPreferences.OnSharedPrefe
 
         val db = AppDatabase.getInstance(requireContext())
         val parentTransactions = db.transactionDao().getParentTransactions()
-        val recentTransactions = parentTransactions.takeLast(5).reversed()
+        val recentTransactions = parentTransactions.take(5)
 
         // Resolve theme colors
         val typedValue = TypedValue()
@@ -608,6 +608,9 @@ class HomeFragment : Fragment(), android.content.SharedPreferences.OnSharedPrefe
         var totalEarned = 0.0
 
         for (transaction in allTransactions) {
+            // Only count parent transactions to avoid double-counting with sub-transactions
+            if (transaction.parentId != null) continue
+
             val dateParts = transaction.date.split("/")
             if (dateParts.size < 3) continue
             if (dateParts[1] == formattedMonth && dateParts[2] == formattedYear) {
@@ -632,13 +635,11 @@ class HomeFragment : Fragment(), android.content.SharedPreferences.OnSharedPrefe
             tvBudgetRemainingPercent.visibility = View.GONE
         }
 
-        // Goal Progress (Savings Goal usually means saving from earnings or net)
-        // Let's assume Goal is "How much of your savings goal have you reached this month?"
-        // Saving = Earnings - Expenses
+        // Goal Progress (Savings Goal = Earnings - Expenses)
         if (goal > 0) {
-            val savings = totalEarned - totalSpent
-            val goalReachedPercent = if (savings > 0) {
-                (savings / goal.toDouble() * 100).toInt().coerceIn(0, 100)
+            val netSavings = totalEarned - totalSpent
+            val goalReachedPercent = if (netSavings > 0) {
+                (netSavings / goal.toDouble() * 100).toInt().coerceIn(0, 100)
             } else 0
             
             pbGoal.progress = goalReachedPercent
@@ -657,25 +658,19 @@ class HomeFragment : Fragment(), android.content.SharedPreferences.OnSharedPrefe
         val budgetGoal = budgetGoalRepository.getOrInitializeBudgetGoal(monthId)
         
         val currentVal = if (title == "Budget") budgetGoal.budgetAmount else budgetGoal.savingsGoal
-        val input = EditText(requireContext())
-        input.inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
-        if (currentVal > 0) input.setText(String.format(Locale.getDefault(), "%.0f", currentVal))
         
-        // Add some margin to the EditText
-        val container = LinearLayout(requireContext())
-        container.orientation = LinearLayout.VERTICAL
-        val params = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-        params.setMargins(60, 20, 60, 0)
-        input.layoutParams = params
-        container.addView(input)
+        val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_edit_budget_goal, null)
+        val textInputLayout = dialogView.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.textInputLayout)
+        val editText = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.editText)
+        
+        textInputLayout.hint = "Enter $title amount"
+        if (currentVal > 0) {
+            editText.setText(String.format(Locale.getDefault(), "%.0f", currentVal))
+        }
 
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(requireContext())
+        val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
             .setTitle("Set $title")
-            .setMessage("Enter your $title amount")
-            .setView(container)
+            .setView(dialogView)
             .setPositiveButton("Save", null)
             .setNegativeButton("Cancel", null)
             .create()
@@ -683,19 +678,43 @@ class HomeFragment : Fragment(), android.content.SharedPreferences.OnSharedPrefe
         dialog.show()
 
         dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val text = input.text.toString()
-            val amount = text.toDoubleOrNull() ?: 0.0
+            val text = editText.text.toString().trim()
             
-            val updatedGoal = if (title == "Budget") {
-                budgetGoal.copy(budgetAmount = amount)
-            } else {
-                budgetGoal.copy(savingsGoal = amount)
+            when {
+                text.isEmpty() -> {
+                    textInputLayout.error = "Amount cannot be empty"
+                }
+                text.toDoubleOrNull() == null -> {
+                    textInputLayout.error = "Invalid amount"
+                }
+                text.toDouble() < 0 -> {
+                    textInputLayout.error = "Amount cannot be negative"
+                }
+                text.toDouble() == 0.0 -> {
+                    textInputLayout.error = "Amount must be greater than zero"
+                }
+                else -> {
+                    val amount = text.toDouble()
+                    val updatedGoal = if (title == "Budget") {
+                        budgetGoal.copy(budgetAmount = amount)
+                    } else {
+                        budgetGoal.copy(savingsGoal = amount)
+                    }
+                    
+                    budgetGoalRepository.updateBudgetGoal(updatedGoal)
+                    updateBudgetGoalUI()
+                    dialog.dismiss()
+                }
             }
-            
-            budgetGoalRepository.updateBudgetGoal(updatedGoal)
-            updateBudgetGoalUI()
-            dialog.dismiss()
         }
+
+        editText.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                textInputLayout.error = null
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
     }
 
     override fun onSharedPreferenceChanged(sharedPreferences: android.content.SharedPreferences?, key: String?) {

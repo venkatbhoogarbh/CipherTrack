@@ -1,128 +1,96 @@
 package com.venkatbhoogarbh.CipherTrack
 
+import java.util.Locale
+
 /**
  * Data class representing a parsed transaction item from voice input
  */
 data class TransactionItem(
     val name: String,
-    val amount: Int,
-    val type: String = "Spent" // Default to expense, can be "Earn" for income
+    val amount: Double,
+    val type: String // "Earn" or "Spent"
 )
 
 /**
- * SpeechParser - Multilingual Voice-to-Transaction parser
- * Optimized for low-memory Android devices
+ * Data class representing a group of transactions (Normal or Parent-Child)
+ */
+data class TransactionGroup(
+    val parentTitle: String? = null,
+    val items: List<TransactionItem> = emptyList(),
+    val isParentChild: Boolean = false
+)
+
+/**
+ * SpeechParser - Pattern-based Voice-to-Transaction parser
+ * Supports standard format: [title] for [amount] [income/expense]
+ * Supports parent-child format: parent [title] child [title] for [amount] [type] ... end
  */
 class SpeechParser {
 
-    // Slang map for multilingual number words (case-insensitive lookup)
-    private val slangMap = mapOf(
-        "das" to 10,
-        "so" to 100,
-        "padi" to 10,
-        "vanda" to 100
-    )
-
-    // Regex pattern to match numeric digits
-    private val numberPattern = Regex("\\d+")
-
-    // Income keywords (case-insensitive)
-    private val incomeKeywords = setOf(
-        "salary", "income", "earn", "earned", "earning",
-        "bonus", "profit", "gain", "salary", "wages",
-        "dividend", "interest", "refund", "return", "cashback",
-        "stipend"
-    )
-
     /**
-     * Parses voice input string into a list of TransactionItem objects
-     * Handles code-switching (mixing languages) with case-insensitive matching
-     * Detects income keywords to mark transactions as "Earn" instead of "Spent"
+     * Parses voice input string into a list of TransactionGroup objects
      * 
      * @param input Raw text from Android Speech Recognizer
-     * @return List of TransactionItem objects with name, amount, and type
+     * @return List of TransactionGroup objects
      */
-    fun parseInput(input: String): List<TransactionItem> {
-        val items = mutableListOf<TransactionItem>()
+    fun parseInput(input: String): List<TransactionGroup> {
+        val groups = mutableListOf<TransactionGroup>()
+        val normalizedInput = input.trim().lowercase(Locale.getDefault())
         
-        // Trim and normalize input
-        val normalizedInput = input.trim().lowercase()
-        
-        // Split by whitespace
-        val words = normalizedInput.split("\\s+".toRegex())
-        
-        var i = 0
-        while (i < words.size) {
-            val currentWord = words[i]
+        // 1. Extract Parent-Child blocks: parent (...) child (...) end
+        val parentPattern = Regex("parent\\s+(.+?)\\s+child\\s+(.+?)\\s+end")
+        var remainingText = normalizedInput
+
+        parentPattern.findAll(normalizedInput).forEach { match ->
+            val pTitle = match.groupValues[1].trim()
+            val childrenPart = match.groupValues[2].trim()
+            val childItems = parseStandardItems(childrenPart)
             
-            // Try to get amount from slang map
-            val slangAmount = slangMap[currentWord]
-            
-            if (slangAmount != null) {
-                // Current word is a slang number, look back for the item name
-                if (i > 0) {
-                    val itemName = words[i - 1]
-                    val type = determineTransactionType(itemName)
-                    items.add(TransactionItem(itemName.capitalize(), slangAmount, type))
-                }
-                i++
-            } else {
-                // Check if current word is a numeric digit
-                val numericMatch = numberPattern.find(currentWord)
-                
-                if (numericMatch != null) {
-                    val amount = numericMatch.value.toInt()
-                    
-                    // Look back for the item name
-                    if (i > 0) {
-                        val itemName = words[i - 1]
-                        val type = determineTransactionType(itemName)
-                        items.add(TransactionItem(itemName.capitalize(), amount, type))
-                    }
-                    i++
-                } else {
-                    // Check if the next word is a number (numeric or slang)
-                    if (i + 1 < words.size) {
-                        val nextWord = words[i + 1]
-                        val nextSlangAmount = slangMap[nextWord]
-                        val nextNumericMatch = numberPattern.find(nextWord)
-                        
-                        if (nextSlangAmount != null || nextNumericMatch != null) {
-                            // Current word is an item name, next word is the amount
-                            val amount = nextSlangAmount ?: nextNumericMatch!!.value.toInt()
-                            val type = determineTransactionType(currentWord)
-                            items.add(TransactionItem(currentWord.capitalize(), amount, type))
-                            i += 2
-                        } else {
-                            i++
-                        }
-                    } else {
-                        i++
-                    }
-                }
+            if (childItems.isNotEmpty()) {
+                groups.add(TransactionGroup(
+                    parentTitle = pTitle.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() },
+                    items = childItems,
+                    isParentChild = true
+                ))
             }
+            // Mark this part as processed to avoid double parsing in step 2
+            remainingText = remainingText.replace(match.value, " [PROCESSED] ")
         }
-        
-        return items
+
+        // 2. Handle remaining Normal transactions
+        val normalItems = parseStandardItems(remainingText)
+        normalItems.forEach { 
+            groups.add(TransactionGroup(items = listOf(it), isParentChild = false))
+        }
+
+        return groups
     }
 
     /**
-     * Determines if a transaction is income (Earn) or expense (Spent) based on keywords
+     * Helper to parse sequential standard items: [title] for [amount] [income/expense]
      */
-    private fun determineTransactionType(itemName: String): String {
-        return if (incomeKeywords.contains(itemName.lowercase())) {
-            "Earn"
-        } else {
-            "Spent"
+    private fun parseStandardItems(input: String): List<TransactionItem> {
+        val items = mutableListOf<TransactionItem>()
+        // Pattern: capture (anything) followed by 'for' (numbers) and (income/expense)
+        val pattern = Regex("(.+?)\\s+for\\s+(\\d+\\.?\\d*)\\s+(income|expense)")
+        
+        pattern.findAll(input).forEach { match ->
+            val rawTitle = match.groupValues[1].trim()
+            val amount = match.groupValues[2].toDoubleOrNull() ?: 0.0
+            val typeStr = match.groupValues[3]
+            
+            // Cleanup title: remove markers and leading 'child' if it was part of a parent block
+            val cleanTitle = rawTitle
+                .replace("[processed]", "")
+                .replace(Regex("^child\\s+"), "")
+                .trim()
+                .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
+            
+            if (cleanTitle.isNotEmpty() && amount > 0) {
+                val type = if (typeStr == "income") "Earn" else "Spent"
+                items.add(TransactionItem(cleanTitle, amount, type))
+            }
         }
-    }
-
-    // Helper function to capitalize first letter
-    private fun String.capitalize(): String {
-        return if (isNotEmpty()) {
-            this[0].uppercaseChar() + substring(1)
-        } else {
-            this
-        }
+        return items
     }
 }

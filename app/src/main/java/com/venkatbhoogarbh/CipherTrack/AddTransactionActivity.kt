@@ -1,11 +1,9 @@
 package com.venkatbhoogarbh.CipherTrack
 
-import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
 import android.widget.EditText
 import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import android.widget.Toast
 import android.graphics.Color
@@ -112,7 +110,7 @@ class AddTransactionActivity : AppCompatActivity() {
         selectedType = type
         categorySection.visibility = android.view.View.VISIBLE
 
-        val selectedColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnPrimary, Color.GRAY)
+        val selectedColor = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary, Color.CYAN)
         val unselectedColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurfaceVariant, Color.LTGRAY)
         
         val selectedTextColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnPrimary, Color.WHITE)
@@ -186,13 +184,21 @@ class AddTransactionActivity : AppCompatActivity() {
                 chipStrokeWidth = 2f
                 
                 // Theme-aware text color
-                setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, Color.BLACK))
+                val chipSelectedTextColor = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnPrimary, Color.WHITE)
+                val chipUnselectedTextColor = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.BLACK)
+                
+                // Set initial text color
+                setTextColor(chipUnselectedTextColor)
                 
                 setOnCheckedChangeListener { _, isChecked ->
                     if (isChecked) {
                         selectedCategoryId = category.id
-                    } else if (categoryChipGroup.checkedChipId == android.view.View.NO_ID) {
-                        selectedCategoryId = null
+                        setTextColor(chipSelectedTextColor)
+                    } else {
+                        setTextColor(chipUnselectedTextColor)
+                        if (categoryChipGroup.checkedChipId == android.view.View.NO_ID) {
+                            selectedCategoryId = null
+                        }
                     }
                 }
             }

@@ -107,26 +107,29 @@ fun AppLockScreen(
         Icon(
             imageVector = when (uiState) {
                 is PinSetupUiState.RecoveryKeyMode, is PinSetupUiState.RecoveryEntryMode -> Icons.Default.VpnKey
+                is PinSetupUiState.SuccessPage -> Icons.Default.Lock // Keep it simple or hide it
                 else -> Icons.Default.Lock
             },
             contentDescription = null,
-            modifier = Modifier.size(64.dp),
+            modifier = Modifier.size(if (uiState is PinSetupUiState.SuccessPage) 0.dp else 64.dp), // Hide icon in SuccessPage
             tint = MaterialTheme.colorScheme.primary
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        if (uiState !is PinSetupUiState.SuccessPage) {
+            Spacer(modifier = Modifier.height(24.dp))
 
-        Text(
-            text = headerText,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Bold
-        )
+            Text(
+                text = headerText,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold
+            )
 
-        Text(
-            text = messageText,
-            fontSize = 16.sp,
-            color = if (uiState is PinSetupUiState.Error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-        )
+            Text(
+                text = messageText,
+                fontSize = 16.sp,
+                color = if (uiState is PinSetupUiState.Error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         
         if (uiState is PinSetupUiState.SetupMode) {
             Text(
@@ -142,6 +145,9 @@ fun AppLockScreen(
         Spacer(modifier = Modifier.height(48.dp))
 
         when (uiState) {
+            is PinSetupUiState.SuccessPage -> {
+                SuccessScreen(onUnlockSuccess = { onUnlockSuccess(viewModel.isUnlockedViaRecovery) })
+            }
             is PinSetupUiState.RecoveryKeyMode -> {
                 RecoveryKeyLayout(viewModel)
             }
@@ -217,7 +223,7 @@ fun RecoveryKeyLayout(viewModel: PinSetupViewModel) {
 
         Button(
             onClick = {
-                saveKeyToFile(context, uiState.hyphenatedKey)
+                SecurityUtils.saveKeyToFile(context, uiState.hyphenatedKey)
                 viewModel.onDownloadComplete()
             },
             modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)
@@ -344,34 +350,99 @@ fun RecoveryEntryLayout(viewModel: PinSetupViewModel) {
     }
 }
 
-private fun saveKeyToFile(context: android.content.Context, key: String) {
-    val fileName = "ciphertrack_backup_key.txt"
-    val content = "CipherTrack Recovery Key\n\nGenerated on: ${java.util.Date()}\nKey: $key\n\nKeep this file safe!"
+@Composable
+fun SuccessScreen(onUnlockSuccess: () -> Unit) {
+    var timeLeft by remember { mutableIntStateOf(3) }
 
-    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-        val resolver = context.contentResolver
-        val contentValues = android.content.ContentValues().apply {
-            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain")
-            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+    LaunchedEffect(Unit) {
+        while (timeLeft > 0) {
+            kotlinx.coroutines.delay(1000)
+            timeLeft--
+        }
+        onUnlockSuccess()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = "🎉 You're All Set!",
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.primary
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text(
+            text = "Your PIN has been successfully configured and your Recovery Key has been downloaded.",
+            fontSize = 16.sp,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        Spacer(modifier = Modifier.height(32.dp))
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SuccessCheckItem("PIN secured")
+            SuccessCheckItem("PIN confirmed")
+            SuccessCheckItem("Recovery Key saved")
         }
 
-        val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
-        uri?.let {
-            resolver.openOutputStream(it)?.use { outputStream ->
-                outputStream.write(content.toByteArray())
-            }
-            android.widget.Toast.makeText(context, "Key saved to Downloads", android.widget.Toast.LENGTH_SHORT).show()
+        Spacer(modifier = Modifier.height(48.dp))
+
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "Important: Keep your Recovery Key in a safe place. It may be required to login if you forget your PIN.",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(16.dp),
+                textAlign = TextAlign.Center
+            )
         }
-    } else {
-        try {
-            val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
-            if (!downloadsDir.exists()) downloadsDir.mkdirs()
-            val file = java.io.File(downloadsDir, fileName)
-            file.writeText(content)
-            android.widget.Toast.makeText(context, "Key saved to Downloads folder", android.widget.Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            android.widget.Toast.makeText(context, "Failed to save key: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
-        }
+        Spacer(modifier = Modifier.height(32.dp))
+
+
+        Text(
+            text = "Redirecting in $timeLeft...",
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+        )
     }
 }
+
+@Composable
+fun SuccessCheckItem(text: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.padding(horizontal = 16.dp)
+    ) {
+        Text(
+            text = "✅",
+            fontSize = 20.sp
+        )
+        Text(
+            text = text,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+

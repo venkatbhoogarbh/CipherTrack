@@ -43,5 +43,15 @@ class SecurityFragment : Fragment() {
                 .addToBackStack(null)
                 .commit()
         }
+
+        // Download Recovery Key
+        view.findViewById<View>(R.id.settingDownloadRecoveryKey).setOnClickListener {
+            val recoveryKey = SecureStorage.getRecoveryKey()
+            if (recoveryKey != null) {
+                SecurityUtils.saveKeyToFile(requireContext(), recoveryKey)
+            } else {
+                android.widget.Toast.makeText(requireContext(), "Recovery key not found", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 }

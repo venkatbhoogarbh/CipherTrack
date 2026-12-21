@@ -219,10 +219,10 @@ class VoiceInputActivity : AppCompatActivity() {
             return
         }
 
-        val transactionItems = speechParser.parseInput(recognizedText)
+        val groups = speechParser.parseInput(recognizedText)
         
-        if (transactionItems.isEmpty()) {
-            Toast.makeText(this, "No transactions found in speech", Toast.LENGTH_SHORT).show()
+        if (groups.isEmpty()) {
+            Toast.makeText(this, "No transactions recognized", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -230,25 +230,61 @@ class VoiceInputActivity : AppCompatActivity() {
         val allCategories = db.categoryDao().getAllOnce()
         
         // Find "Others" category IDs for both types
-        val defaultIncomeCategoryId = allCategories.find { it.name == "Others" && it.type == CategoryType.INCOME }?.id
-        val defaultExpenseCategoryId = allCategories.find { it.name == "Others" && it.type == CategoryType.EXPENSE }?.id
+        val defaultIncomeCategoryId = allCategories.find { it.name.equals("Others", ignoreCase = true) && it.type == CategoryType.INCOME }?.id
+        val defaultExpenseCategoryId = allCategories.find { it.name.equals("Others", ignoreCase = true) && it.type == CategoryType.EXPENSE }?.id
 
         var savedCount = 0
 
-        for (item in transactionItems) {
-            val type = item.type
-            val categoryId = if (type == "Earn") defaultIncomeCategoryId else defaultExpenseCategoryId
+        for (group in groups) {
+            if (group.isParentChild) {
+                // 1. Create the Parent Transaction
+                val firstItem = group.items.first()
+                val parentType = firstItem.type
+                val parentCatId = if (parentType == "Earn") defaultIncomeCategoryId else defaultExpenseCategoryId
+                
+                val parentTransaction = Transaction(
+                    date = currentDate,
+                    title = group.parentTitle ?: "Group",
+                    description = "Voice parent transaction",
+                    amount = group.items.sumOf { it.amount },
+                    type = parentType,
+                    categoryId = parentCatId
+                )
+                
+                val parentId = db.transactionDao().insert(parentTransaction).toInt()
+                savedCount++
 
-            val transaction = Transaction(
-                date = currentDate,
-                title = item.name,
-                description = "Input by voice",
-                amount = item.amount.toDouble(),
-                type = type, // Use the type determined by SpeechParser
-                categoryId = categoryId
-            )
-            db.transactionDao().insert(transaction)
-            savedCount++
+                // 2. Create and link all Child Transactions
+                for (item in group.items) {
+                    val childCatId = if (item.type == "Earn") defaultIncomeCategoryId else defaultExpenseCategoryId
+                    val childTransaction = Transaction(
+                        date = currentDate,
+                        title = item.name,
+                        description = "Voice child item",
+                        amount = item.amount,
+                        type = item.type,
+                        categoryId = childCatId,
+                        parentId = parentId // Link to parent
+                    )
+                    db.transactionDao().insert(childTransaction)
+                    savedCount++
+                }
+            } else {
+                // Normal sequential transaction
+                val item = group.items.first()
+                val catId = if (item.type == "Earn") defaultIncomeCategoryId else defaultExpenseCategoryId
+
+                val transaction = Transaction(
+                    date = currentDate,
+                    title = item.name,
+                    description = "Voice input",
+                    amount = item.amount,
+                    type = item.type,
+                    categoryId = catId
+                )
+                db.transactionDao().insert(transaction)
+                savedCount++
+            }
         }
 
         Toast.makeText(this, "Saved $savedCount transactions", Toast.LENGTH_SHORT).show()

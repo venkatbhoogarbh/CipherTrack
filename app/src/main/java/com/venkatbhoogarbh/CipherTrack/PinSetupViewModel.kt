@@ -17,6 +17,7 @@ sealed class PinSetupUiState {
     data class LockoutMode(val lockoutUntilMs: Long) : PinSetupUiState()
     data class Error(val message: String) : PinSetupUiState()
     object Success : PinSetupUiState()
+    object SuccessPage : PinSetupUiState()
     object AlreadyConfigured : PinSetupUiState()
 }
 
@@ -235,8 +236,8 @@ class PinSetupViewModel : ViewModel() {
                 
                 if (isKeyDownloaded && isVerified) {
                     SecureStorage.saveRecoveryKey(state.recoveryKey)
-                    uiState = PinSetupUiState.Success
-                    onSuccess()
+                    uiState = PinSetupUiState.SuccessPage
+                    // onSuccess will be called by LaunchedEffect in the SuccessPage
                 } else if (!isKeyDownloaded) {
                     uiState = PinSetupUiState.Error("Please download the recovery key first.")
                 } else {

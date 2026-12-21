@@ -15,6 +15,9 @@ android {
         versionCode = 1
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     buildTypes {
@@ -33,6 +36,7 @@ android {
     }
     buildFeatures {
         compose = true
+        prefab = true
     }
 }
 
@@ -65,6 +69,10 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.8.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
-    // LiteRT GenAI for Gemma-2B-IT
+    // Keep ONLY the single newest stable version of the GenAI runtime
     implementation("com.google.mediapipe:tasks-genai:0.10.35")
+    // Core runtime scope for Kotlin asynchronous coroutines
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }

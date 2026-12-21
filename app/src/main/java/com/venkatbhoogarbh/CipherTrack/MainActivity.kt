@@ -29,29 +29,31 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navAI: LinearLayout
     private lateinit var navSettings: LinearLayout
     private lateinit var customBottomNav: LinearLayout
+    private lateinit var mainHeader: View
+    private lateinit var btnSwapEngine: View
     private lateinit var sharedPreferences: SharedPreferences
     private var selectedNavId: Int = R.id.navHome
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val prefs = getSharedPreferences("CipherTrackPrefs", MODE_PRIVATE)
+        val isDarkMode = prefs.getBoolean("dark_mode", false)
+        AppCompatDelegate.setDefaultNightMode(
+            if (isDarkMode) AppCompatDelegate.MODE_NIGHT_YES
+            else AppCompatDelegate.MODE_NIGHT_NO
+        )
         sharedPreferences = getSharedPreferences("CipherTrackPrefs", MODE_PRIVATE)
-        
-        // Apply dark mode preference
-        val isDarkMode = sharedPreferences.getBoolean("dark_mode", false)
-        if (isDarkMode) {
-            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
-        } else {
-            AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
-        }
-        
-        enableEdgeToEdge()
-        super.onCreate(savedInstanceState)
+        super.onCreate(savedInstanceState) // super MUST be before enableEdgeToEdge
+        enableEdgeToEdge()                 // enableEdgeToEdge AFTER super
         setContentView(R.layout.activity_main)
 
+        
         navHome = findViewById(R.id.navHome)
         navReports = findViewById(R.id.navReports)
         navAI = findViewById(R.id.navAI)
         navSettings = findViewById(R.id.navSettings)
         customBottomNav = findViewById(R.id.customBottomNav)
+        mainHeader = findViewById(R.id.mainHeader)
+        btnSwapEngine = mainHeader.findViewById(R.id.btnSwapEngine)
         
         setupBottomNavigation()
         setupWindowInsets()
@@ -92,20 +94,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupWindowInsets() {
         val rootLayout = findViewById<View>(R.id.mainRoot)
-        ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { v, insets ->
-            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            
-            // Apply status bar inset as top padding to root
-            v.updatePadding(top = systemBars.top)
-            
-            // Apply navigation bar inset as bottom margin to bottom nav
-            customBottomNav.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                bottomMargin = systemBars.bottom
-            }
 
-            insets
+        if (rootLayout != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { v, insets ->
+                val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+
+                v.updatePadding(top = systemBars.top)
+
+                customBottomNav.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                    bottomMargin = systemBars.bottom
+                }
+                insets
+            }
         }
     }
+
 
     private fun setupBottomNavigation() {
         navHome.setOnClickListener {
@@ -190,6 +193,21 @@ class MainActivity : AppCompatActivity() {
         supportFragmentManager.beginTransaction()
             .replace(R.id.fragmentContainer, fragment)
             .commit()
+            
+        // Toggle header visibility based on fragment
+        if (fragment is AIHelperFragment || fragment is AdvancedAiChatFragment || fragment is CommandConsoleFragment) {
+            mainHeader.visibility = View.VISIBLE
+        } else {
+            mainHeader.visibility = View.GONE
+        }
+    }
+
+    fun setSwapButtonVisible(visible: Boolean) {
+        btnSwapEngine.visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
+    fun setOnSwapClickListener(listener: View.OnClickListener) {
+        btnSwapEngine.setOnClickListener(listener)
     }
 
     private fun showAndroidVersionWarning() {

@@ -7,13 +7,25 @@
     android:background="@color/transaction_card_bg">
 
     <TextView
+        android:id="@+id/tvEngineStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#12000000"
+        android:gravity="center"
+        android:padding="8dp"
+        android:text="Standard Kotlin Parser Active"
+        android:textColor="@color/transaction_text_primary"
+        android:textSize="12sp"
+        android:textStyle="italic" />
+
+    <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="Command Console"
         android:textSize="18sp"
         android:textStyle="bold"
         android:textColor="@color/transaction_text_primary"
-        android:paddingTop="16dp"
+        android:paddingTop="12dp"
         android:paddingBottom="12dp"
         android:gravity="center" />
 
