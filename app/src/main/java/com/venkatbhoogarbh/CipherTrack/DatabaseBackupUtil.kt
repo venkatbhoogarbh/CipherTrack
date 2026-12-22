@@ -16,7 +16,8 @@ import javax.crypto.spec.PBEKeySpec
 
 /**
  * Utility for performing portable database backups with crash-safe durable state machine,
- * staged restoration, SQLite integrity checks, Room schema validation (with SQLCipher support), and atomic rename.
+ * staged restoration, SQLite integrity checks, Room schema validation (with SQLCipher support), atomic rename,
+ * and WAL consistency checkpointing.
  */
 object DatabaseBackupUtil {
     private const val TAG = "DatabaseBackupUtil"
@@ -58,7 +59,23 @@ object DatabaseBackupUtil {
     }
 
     /**
-     * Exports the live database to a portable backup file.
+     * Checkpoints WAL to ensure all committed transactions are fully incorporated into the main database file.
+     */
+    internal fun checkpointDatabase(dbFile: File, passphrase: ByteArray) {
+        if (!dbFile.exists()) return
+        try {
+            SQLiteDatabase.openDatabase(
+                dbFile.absolutePath, passphrase, null, SQLiteDatabase.OPEN_READWRITE, null, null
+            ).use { db ->
+                db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE);", null).use { it.moveToFirst() }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "WAL checkpoint failed for ${dbFile.name}: ${e.message}")
+        }
+    }
+
+    /**
+     * Exports the live database to a portable backup file with WAL consistency checkpointing.
      */
     suspend fun exportDatabase(
         context: Context,
@@ -71,52 +88,59 @@ object DatabaseBackupUtil {
         val hardwareKey = DatabaseKeyManager.getKeyAsPassphrase(context)
             ?: throw IOException("Current device hardware key unavailable.")
 
-        val salt = ByteArray(SALT_LEN).apply { SecureRandom().nextBytes(this) }
-        val userKey = deriveKey(password, salt)
-
-        val dbDir = dbFile.parentFile ?: context.filesDir
-        val tempBackupFile = File(dbDir, "portable_export_staged.db")
-
         try {
-            if (tempBackupFile.exists()) tempBackupFile.delete()
-            tempBackupFile.parentFile?.mkdirs()
-            tempBackupFile.createNewFile()
-        } catch (e: Exception) {
-            throw IOException("File system error: Could not create temp export file.")
-        }
+            // Ensure WAL consistency by checkpointing before export
+            checkpointDatabase(dbFile, hardwareKey)
 
-        SQLiteDatabase.loadLibs(context)
+            val salt = ByteArray(SALT_LEN).apply { SecureRandom().nextBytes(this) }
+            val userKey = deriveKey(password, salt)
 
-        val db = try {
-            SQLiteDatabase.openDatabase(
-                dbFile.absolutePath, hardwareKey, null, SQLiteDatabase.OPEN_READWRITE, null, null
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to unlock live database for export: ${e.message}", e)
-            throw IOException("Failed to unlock database. It might be corrupted.")
-        }
+            val dbDir = dbFile.parentFile ?: context.filesDir
+            val tempBackupFile = File(dbDir, "portable_export_staged.db")
 
-        try {
-            val userKeyHex = bytesToHex(userKey)
-            db.execSQL("ATTACH DATABASE '${tempBackupFile.absolutePath}' AS backup KEY x'$userKeyHex'")
-            db.rawQuery("SELECT sqlcipher_export('backup')", null).use { it.moveToFirst() }
-            db.execSQL("DETACH DATABASE backup")
+            try {
+                if (tempBackupFile.exists()) tempBackupFile.delete()
+                tempBackupFile.parentFile?.mkdirs()
+                tempBackupFile.createNewFile()
+            } catch (e: Exception) {
+                throw IOException("File system error: Could not create temp export file.")
+            }
+
+            SQLiteDatabase.loadLibs(context)
+
+            val db = try {
+                SQLiteDatabase.openDatabase(
+                    dbFile.absolutePath, hardwareKey, null, SQLiteDatabase.OPEN_READWRITE, null, null
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to unlock live database for export: ${e.message}", e)
+                throw IOException("Failed to unlock database. It might be corrupted.")
+            }
+
+            try {
+                val userKeyHex = bytesToHex(userKey)
+                db.execSQL("ATTACH DATABASE '${tempBackupFile.absolutePath}' AS backup KEY x'$userKeyHex'")
+                db.rawQuery("SELECT sqlcipher_export('backup')", null).use { it.moveToFirst() }
+                db.execSQL("DETACH DATABASE backup")
+            } finally {
+                db.close()
+            }
+
+            context.contentResolver.openOutputStream(destinationUri)?.use { out ->
+                out.write(salt)
+                tempBackupFile.inputStream().use { it.copyTo(out) }
+                out.flush()
+            } ?: throw IOException("Failed to open destination URI for writing.")
+
+            tempBackupFile.delete()
         } finally {
-            db.close()
+            hardwareKey.fill(0)
         }
-
-        context.contentResolver.openOutputStream(destinationUri)?.use { out ->
-            out.write(salt)
-            tempBackupFile.inputStream().use { it.copyTo(out) }
-            out.flush()
-        } ?: throw IOException("Failed to open destination URI for writing.")
-
-        tempBackupFile.delete()
     }
 
     /**
      * Imports a portable backup file with crash-safe durable state machine, staging,
-     * integrity check, SQLCipher-backed Room schema validation, and atomic rename.
+     * integrity check, SQLCipher-backed Room schema validation, atomic rename, and WAL consistency.
      */
     suspend fun importDatabase(
         context: Context,
@@ -135,165 +159,194 @@ object DatabaseBackupUtil {
             throw IOException("Cannot start new import: System is in RECOVERY_REQUIRED state.")
         }
 
-        val inputStream = context.contentResolver.openInputStream(sourceUri)
-            ?: throw IOException("Cannot open backup file.")
-
-        val salt = ByteArray(SALT_LEN)
-        if (inputStream.read(salt) != SALT_LEN) {
-            inputStream.close()
-            throw IOException("Invalid backup file: salt missing.")
-        }
-
-        val userKey = deriveKey(password, salt)
         val hardwareKey = DatabaseKeyManager.getKeyAsPassphrase(context)
             ?: throw IOException("This device's hardware key unavailable.")
 
-        val tempIncomingFile = File(dbDir, "incoming_portable_staged.db")
-        FileOutputStream(tempIncomingFile).use { inputStream.copyTo(it) }
-        inputStream.close()
-
-        val tempRestoredFile = File(dbDir, "final_restored_staged.db")
-        if (tempRestoredFile.exists()) tempRestoredFile.delete()
-
-        setRestoreState(context, RestoreState.STAGED)
-
-        SQLiteDatabase.loadLibs(context)
-
-        val db = try {
-            SQLiteDatabase.openDatabase(
-                tempIncomingFile.absolutePath, userKey, null, SQLiteDatabase.OPEN_READWRITE, null, null
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to decrypt backup: ${e.message}")
-            tempIncomingFile.delete()
-            throw IOException("Wrong password or corrupted backup file.")
-        }
-
         try {
-            val hardwareKeyHex = bytesToHex(hardwareKey)
-            db.execSQL("ATTACH DATABASE '${tempRestoredFile.absolutePath}' AS restored KEY x'$hardwareKeyHex'")
-            db.rawQuery("SELECT sqlcipher_export('restored')", null).use { it.moveToFirst() }
-            db.execSQL("DETACH DATABASE restored")
-        } finally {
-            db.close()
-            tempIncomingFile.delete()
-        }
+            // Checkpoint live database WAL before backup creation / move
+            checkpointDatabase(dbFile, hardwareKey)
 
-        if (!tempRestoredFile.exists() || tempRestoredFile.length() == 0L) {
-            setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
-            throw IOException("Restored database file is missing or empty.")
-        }
+            val inputStream = context.contentResolver.openInputStream(sourceUri)
+                ?: throw IOException("Cannot open backup file.")
 
-        // Validate integrity of tempRestoredFile using hardware key
-        val validationDb = try {
-            SQLiteDatabase.openDatabase(
-                tempRestoredFile.absolutePath, hardwareKey, null, SQLiteDatabase.OPEN_READONLY, null, null
-            )
-        } catch (e: Exception) {
-            setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
-            throw IOException("Restored database failed to open for integrity verification: ${e.message}", e)
-        }
+            val salt = ByteArray(SALT_LEN)
+            if (inputStream.read(salt) != SALT_LEN) {
+                inputStream.close()
+                throw IOException("Invalid backup file: salt missing.")
+            }
 
-        try {
-            validationDb.rawQuery("PRAGMA integrity_check;", null).use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val result = cursor.getString(0)
-                    if (result != "ok") {
+            val userKey = deriveKey(password, salt)
+
+            val tempIncomingFile = File(dbDir, "incoming_portable_staged.db")
+            FileOutputStream(tempIncomingFile).use { inputStream.copyTo(it) }
+            inputStream.close()
+
+            val tempRestoredFile = File(dbDir, "final_restored_staged.db")
+            if (tempRestoredFile.exists()) tempRestoredFile.delete()
+
+            setRestoreState(context, RestoreState.STAGED)
+
+            SQLiteDatabase.loadLibs(context)
+
+            val db = try {
+                SQLiteDatabase.openDatabase(
+                    tempIncomingFile.absolutePath, userKey, null, SQLiteDatabase.OPEN_READWRITE, null, null
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to decrypt backup: ${e.message}")
+                tempIncomingFile.delete()
+                setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                throw IOException("Wrong password or corrupted backup file.")
+            }
+
+            try {
+                val hardwareKeyHex = bytesToHex(hardwareKey)
+                db.execSQL("ATTACH DATABASE '${tempRestoredFile.absolutePath}' AS restored KEY x'$hardwareKeyHex'")
+                db.rawQuery("SELECT sqlcipher_export('restored')", null).use { it.moveToFirst() }
+                db.execSQL("DETACH DATABASE restored")
+            } finally {
+                db.close()
+                tempIncomingFile.delete()
+            }
+
+            if (!tempRestoredFile.exists() || tempRestoredFile.length() == 0L) {
+                setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                throw IOException("Restored database file is missing or empty.")
+            }
+
+            // Validate integrity of tempRestoredFile using hardware key
+            val validationDb = try {
+                SQLiteDatabase.openDatabase(
+                    tempRestoredFile.absolutePath, hardwareKey, null, SQLiteDatabase.OPEN_READONLY, null, null
+                )
+            } catch (e: Exception) {
+                setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                throw IOException("Restored database failed to open for integrity verification: ${e.message}", e)
+            }
+
+            try {
+                validationDb.rawQuery("PRAGMA integrity_check;", null).use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val result = cursor.getString(0)
+                        if (result != "ok") {
+                            setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                            throw IOException("Restored database integrity check failed: $result")
+                        }
+                    } else {
                         setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
-                        throw IOException("Restored database integrity check failed: $result")
+                        throw IOException("Restored database integrity check returned empty result.")
+                    }
+                }
+            } finally {
+                validationDb.close()
+            }
+
+            // Room Schema Compatibility Validation with SQLCipher SupportFactory
+            val tempRoomBuilder = AppDatabase.buildConfiguredRoomDatabase(context, tempRestoredFile.absolutePath, hardwareKey)
+            val tempRoomDb = tempRoomBuilder.build()
+            try {
+                tempRoomDb.openHelper.readableDatabase
+            } catch (e: Exception) {
+                setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                throw IOException("Restored database failed Room schema compatibility check: ${e.message}", e)
+            } finally {
+                tempRoomDb.close()
+            }
+
+            setRestoreState(context, RestoreState.RESTORE_VALIDATED)
+
+            // Atomic replacement with strict rollback protection (NO non-atomic copy fallbacks)
+            AppDatabase.closeDatabase()
+
+            val backupLiveFile = File(dbFile.absolutePath + ".bak")
+            if (dbFile.exists()) {
+                if (!dbFile.renameTo(backupLiveFile)) {
+                    setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                    throw IOException("Atomic rename of live database to backup (.bak) failed. Preserving existing database.")
+                }
+            }
+            setRestoreState(context, RestoreState.BACKUP_CREATED)
+
+            try {
+                if (dbFile.exists()) {
+                    if (!dbFile.delete()) {
+                        throw IOException("Failed to delete old live database file.")
+                    }
+                }
+                AppDatabase.clearSidecars(dbFile)
+                setRestoreState(context, RestoreState.LIVE_DATABASE_MOVED)
+
+                // Atomic rename on the exact same filesystem directory
+                if (!tempRestoredFile.renameTo(dbFile)) {
+                    throw IOException("Atomic rename failed; staging and destination must reside on the same filesystem.")
+                }
+
+                setRestoreState(context, RestoreState.RESTORED_DATABASE_INSTALLED)
+
+                // Strict post-install validation of installed live database
+                if (!AppDatabase.isDatabaseValid(context, dbFile, hardwareKey)) {
+                    throw IOException("Installed live database failed post-installation validation check.")
+                }
+
+                if (backupLiveFile.exists()) {
+                    if (!backupLiveFile.delete()) {
+                        setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                        throw IOException("Failed to delete backup live file after successful installation.")
+                    }
+                }
+                if (tempRestoredFile.exists()) {
+                    if (!tempRestoredFile.delete()) {
+                        setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                        throw IOException("Failed to delete temporary restored file after successful installation.")
+                    }
+                }
+                if (tempIncomingFile.exists()) {
+                    if (!tempIncomingFile.delete()) {
+                        setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                        throw IOException("Failed to delete incoming staged file after successful installation.")
+                    }
+                }
+                setRestoreState(context, RestoreState.COMPLETE)
+            } catch (e: Exception) {
+                Log.e(TAG, "Restoration installation failed, rolling back...", e)
+                if (backupLiveFile.exists()) {
+                    try {
+                        if (dbFile.exists()) {
+                            if (!dbFile.delete()) {
+                                Log.e(TAG, "Failed to delete failed live database during rollback.")
+                            }
+                        }
+                        AppDatabase.clearSidecars(dbFile)
+                        // Rollback using atomic rename ONLY (NO copy fallback)
+                        if (!backupLiveFile.renameTo(dbFile)) {
+                            Log.e(TAG, "Critical: Rollback atomic rename failed! Preserving backupLiveFile and entering RECOVERY_REQUIRED.")
+                        } else {
+                            Log.i(TAG, "Successfully rolled back to original database via atomic rename.")
+                            // Validate rolled-back database before retiring backup
+                            val rollbackValid = try {
+                                AppDatabase.isDatabaseValid(context, dbFile, hardwareKey)
+                            } catch (valEx: Exception) {
+                                false
+                            }
+                            if (rollbackValid) {
+                                backupLiveFile.delete()
+                                Log.i(TAG, "Rolled-back database validated successfully; retired backup.")
+                            } else {
+                                Log.e(TAG, "Critical: Rolled-back database failed validation! Preserving backupLiveFile (.bak) and entering RECOVERY_REQUIRED.")
+                                setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                            }
+                        }
+                    } catch (rollbackEx: Exception) {
+                        Log.e(TAG, "Fatal: Rollback failed!", rollbackEx)
                     }
                 } else {
                     setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
-                    throw IOException("Restored database integrity check returned empty result.")
                 }
-            }
-        } finally {
-            validationDb.close()
-        }
-
-        // Room Schema Compatibility Validation with SQLCipher SupportFactory
-        val tempRoomBuilder = AppDatabase.buildConfiguredRoomDatabase(context, tempRestoredFile.absolutePath, hardwareKey)
-        val tempRoomDb = tempRoomBuilder.build()
-        try {
-            tempRoomDb.openHelper.readableDatabase
-        } catch (e: Exception) {
-            setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
-            throw IOException("Restored database failed Room schema compatibility check: ${e.message}", e)
-        } finally {
-            tempRoomDb.close()
-        }
-
-        setRestoreState(context, RestoreState.RESTORE_VALIDATED)
-
-        // Atomic replacement with strict rollback protection (NO non-atomic copy fallbacks)
-        AppDatabase.closeDatabase()
-
-        val backupLiveFile = File(dbFile.absolutePath + ".bak")
-        if (dbFile.exists()) {
-            if (!dbFile.renameTo(backupLiveFile)) {
                 setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
-                throw IOException("Atomic rename of live database to backup (.bak) failed. Preserving existing database.")
+                throw IOException("Restoration failed and was rolled back safely: ${e.message}", e)
             }
-        }
-        setRestoreState(context, RestoreState.BACKUP_CREATED)
-
-        try {
-            if (dbFile.exists()) {
-                if (!dbFile.delete()) {
-                    throw IOException("Failed to delete old live database file.")
-                }
-            }
-            File(dbFile.absolutePath + "-journal").takeIf { it.exists() }?.let { if (!it.delete()) throw IOException("Failed to delete journal.") }
-            File(dbFile.absolutePath + "-wal").takeIf { it.exists() }?.let { if (!it.delete()) throw IOException("Failed to delete wal.") }
-            File(dbFile.absolutePath + "-shm").takeIf { it.exists() }?.let { if (!it.delete()) throw IOException("Failed to delete shm.") }
-            setRestoreState(context, RestoreState.LIVE_DATABASE_MOVED)
-
-            // Atomic rename on the exact same filesystem directory
-            if (!tempRestoredFile.renameTo(dbFile)) {
-                throw IOException("Atomic rename failed; staging and destination must reside on the same filesystem.")
-            }
-
-            setRestoreState(context, RestoreState.RESTORED_DATABASE_INSTALLED)
-
-            if (backupLiveFile.exists()) {
-                if (!backupLiveFile.delete()) {
-                    setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
-                    throw IOException("Failed to delete backup live file after successful installation.")
-                }
-            }
-            if (tempRestoredFile.exists()) {
-                if (!tempRestoredFile.delete()) {
-                    setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
-                    throw IOException("Failed to delete temporary restored file after successful installation.")
-                }
-            }
-            if (tempIncomingFile.exists()) {
-                if (!tempIncomingFile.delete()) {
-                    setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
-                    throw IOException("Failed to delete incoming staged file after successful installation.")
-                }
-            }
-            setRestoreState(context, RestoreState.COMPLETE)
-        } catch (e: Exception) {
-            Log.e(TAG, "Restoration installation failed, rolling back...", e)
-            if (backupLiveFile.exists()) {
-                try {
-                    if (dbFile.exists()) {
-                        dbFile.delete()
-                    }
-                    // Rollback using atomic rename ONLY (NO copy fallback)
-                    if (!backupLiveFile.renameTo(dbFile)) {
-                        Log.e(TAG, "Critical: Rollback atomic rename failed! Preserving backupLiveFile and entering RECOVERY_REQUIRED.")
-                    } else {
-                        Log.i(TAG, "Successfully rolled back to original database via atomic rename.")
-                        backupLiveFile.delete()
-                    }
-                } catch (rollbackEx: Exception) {
-                    Log.e(TAG, "Fatal: Rollback failed!", rollbackEx)
-                }
-            }
-            setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
-            throw IOException("Restoration failed and was rolled back safely: ${e.message}", e)
+        } finally {
+            hardwareKey.fill(0)
         }
     }
 

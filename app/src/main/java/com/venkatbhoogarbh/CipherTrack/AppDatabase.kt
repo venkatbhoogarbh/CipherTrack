@@ -287,6 +287,9 @@ abstract class AppDatabase : RoomDatabase() {
                     DatabaseBackupUtil.RestoreState.RESTORE_VALIDATED -> {
                         if (restoredStaged.exists() && passphrase != null && isDatabaseValid(context, restoredStaged, passphrase)) {
                             Log.i(TAG, "Reconciling RESTORE_VALIDATED state: installing staged replacement...")
+                            if (dbFile.exists()) {
+                                DatabaseBackupUtil.checkpointDatabase(dbFile, passphrase)
+                            }
                             clearSidecars(dbFile)
                             if (dbFile.exists()) {
                                 if (!dbFile.renameTo(bakFile)) {
@@ -306,6 +309,7 @@ abstract class AppDatabase : RoomDatabase() {
                             }
                             DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.RESTORED_DATABASE_INSTALLED)
 
+                            // Strict post-install validation
                             if (passphrase == null || !isDatabaseValid(context, dbFile, passphrase)) {
                                 throw DatabaseRecoveryRequiredException("Installed replacement failed validation during reconciliation.")
                             }
@@ -369,6 +373,9 @@ abstract class AppDatabase : RoomDatabase() {
                             if (!bakFile.renameTo(dbFile)) {
                                 throw DatabaseRecoveryRequiredException("Failed to restore from backup.")
                             }
+                            if (!isDatabaseValid(context, dbFile, passphrase)) {
+                                throw DatabaseRecoveryRequiredException("Rolled-back database failed validation.")
+                            }
                             if (bakFile.exists() && !bakFile.delete()) {
                                 throw DatabaseRecoveryRequiredException("Failed to delete backup file after rollback.")
                             }
@@ -400,6 +407,9 @@ abstract class AppDatabase : RoomDatabase() {
                             }
                             if (!bakFile.renameTo(dbFile)) {
                                 throw DatabaseRecoveryRequiredException("Failed to restore from backup.")
+                            }
+                            if (!isDatabaseValid(context, dbFile, passphrase)) {
+                                throw DatabaseRecoveryRequiredException("Rolled-back database failed validation.")
                             }
                             if (bakFile.exists() && !bakFile.delete()) {
                                 throw DatabaseRecoveryRequiredException("Failed to delete backup file.")
@@ -443,6 +453,9 @@ abstract class AppDatabase : RoomDatabase() {
                         if (!bakFile.renameTo(dbFile)) {
                             throw DatabaseRecoveryRequiredException("Failed to rename valid .bak backup to live database.")
                         }
+                        if (!isDatabaseValid(context, dbFile, passphrase)) {
+                            throw DatabaseRecoveryRequiredException("Restored database from backup failed post-restore validation.")
+                        }
                         if (bakFile.exists() && !bakFile.delete()) {
                             throw DatabaseRecoveryRequiredException("Failed to delete backup file after restore.")
                         }
@@ -453,6 +466,9 @@ abstract class AppDatabase : RoomDatabase() {
                         if (dbFile.exists()) dbFile.delete()
                         if (!restoredStaged.renameTo(dbFile)) {
                             throw DatabaseRecoveryRequiredException("Failed to rename staged restored database to live database.")
+                        }
+                        if (!isDatabaseValid(context, dbFile, passphrase)) {
+                            throw DatabaseRecoveryRequiredException("Restored database from staged file failed post-restore validation.")
                         }
                         if (restoredStaged.exists() && !restoredStaged.delete()) {
                             throw DatabaseRecoveryRequiredException("Failed to delete restored staged file after restore.")
