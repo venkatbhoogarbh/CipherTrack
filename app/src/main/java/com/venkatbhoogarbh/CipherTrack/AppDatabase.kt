@@ -24,6 +24,7 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         private const val TAG = "AppDatabase"
         @Volatile private var INSTANCE: AppDatabase? = null
+        internal val DATABASE_LOCK = Any()
 
         internal val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -208,8 +209,8 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         fun getInstance(context: Context): AppDatabase {
-            return INSTANCE ?: synchronized(this) {
-                try {
+            return INSTANCE ?: synchronized(DATABASE_LOCK) {
+                INSTANCE ?: try {
                     initializeDatabase(context)
                 } catch (e: Exception) {
                     val message = e.message ?: ""
@@ -288,7 +289,7 @@ abstract class AppDatabase : RoomDatabase() {
                         if (restoredStaged.exists() && passphrase != null && isDatabaseValid(context, restoredStaged, passphrase)) {
                             Log.i(TAG, "Reconciling RESTORE_VALIDATED state: installing staged replacement...")
                             if (dbFile.exists()) {
-                                DatabaseBackupUtil.checkpointDatabase(dbFile, passphrase)
+                                DatabaseBackupUtil.checkpointDatabase(context, dbFile, passphrase)
                             }
                             clearSidecars(dbFile)
                             if (dbFile.exists()) {
@@ -523,11 +524,13 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         fun closeDatabase() {
-            INSTANCE?.let {
-                if (it.isOpen) {
-                    it.close()
+            synchronized(DATABASE_LOCK) {
+                INSTANCE?.let {
+                    if (it.isOpen) {
+                        it.close()
+                    }
+                    INSTANCE = null
                 }
-                INSTANCE = null
             }
         }
     }
