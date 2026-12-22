@@ -268,8 +268,11 @@ class AppDatabaseSecurityTest {
         assertNotNull(db)
         AppDatabase.closeDatabase()
 
-        val passphrase = DatabaseKeyManager.getKeyAsPassphrase(context)
-        assertNotNull(passphrase)
+        val passphrase = requireNotNull(
+            DatabaseKeyManager.getKeyAsPassphrase(context)
+        ) {
+            "Database encryption passphrase unavailable in test."
+        }
 
         net.sqlcipher.database.SQLiteDatabase.loadLibs(context)
         val incompatibleFile = File(context.cacheDir, "incompatible.db")
@@ -298,8 +301,11 @@ class AppDatabaseSecurityTest {
 
         val dbDir = dbFile.parentFile ?: context.filesDir
         val restoredStaged = File(dbDir, "final_restored_staged.db")
-        val passphrase = DatabaseKeyManager.getKeyAsPassphrase(context)
-        assertNotNull(passphrase)
+        val passphrase = requireNotNull(
+            DatabaseKeyManager.getKeyAsPassphrase(context)
+        ) {
+            "Database encryption passphrase unavailable in test."
+        }
 
         val stagedRoomDb = AppDatabase.buildConfiguredRoomDatabase(context, restoredStaged.absolutePath, passphrase!!).build()
         stagedRoomDb.transactionDao().insert(Transaction(date = "2023-01-02", title = "StagedReplacementRecord", description = "Staged", amount = 200.0, type = "INCOME"))
@@ -333,8 +339,11 @@ class AppDatabaseSecurityTest {
 
         val dbDir = dbFile.parentFile ?: context.filesDir
         val restoredStaged = File(dbDir, "final_restored_staged.db")
-        val passphrase = DatabaseKeyManager.getKeyAsPassphrase(context)
-        assertNotNull(passphrase)
+        val passphrase = requireNotNull(
+            DatabaseKeyManager.getKeyAsPassphrase(context)
+        ) {
+            "Database encryption passphrase unavailable in test."
+        }
 
         val stagedRoomDb = AppDatabase.buildConfiguredRoomDatabase(context, restoredStaged.absolutePath, passphrase!!).build()
         stagedRoomDb.transactionDao().insert(Transaction(date = "2023-01-02", title = "StagedInBackupCreated", description = "SIB", amount = 20.0, type = "INCOME"))
@@ -381,8 +390,11 @@ class AppDatabaseSecurityTest {
         AppDatabase.closeDatabase()
 
         val dbFile = context.getDatabasePath("CipherTrack_db")
-        val passphrase = DatabaseKeyManager.getKeyAsPassphrase(context)
-        assertNotNull(passphrase)
+        val passphrase = requireNotNull(
+            DatabaseKeyManager.getKeyAsPassphrase(context)
+        ) {
+            "Database encryption passphrase unavailable in test."
+        }
 
         // Verify checkpointing executes successfully and incorporates WAL data
         DatabaseBackupUtil.checkpointDatabase(context, dbFile, passphrase!!)
@@ -407,8 +419,11 @@ class AppDatabaseSecurityTest {
         AppDatabase.closeDatabase()
 
         val dbFile = context.getDatabasePath("CipherTrack_db")
-        val passphrase = DatabaseKeyManager.getKeyAsPassphrase(context)
-        assertNotNull(passphrase)
+        val passphrase = requireNotNull(
+            DatabaseKeyManager.getKeyAsPassphrase(context)
+        ) {
+            "Database encryption passphrase unavailable in test."
+        }
 
         net.sqlcipher.database.SQLiteDatabase.loadLibs(context)
         // Open an active exclusive write connection to make checkpoint busy/locked
@@ -438,8 +453,11 @@ class AppDatabaseSecurityTest {
         val dbFile = context.getDatabasePath("CipherTrack_db")
         val dbDir = dbFile.parentFile ?: context.filesDir
         val restoredStaged = File(dbDir, "final_restored_staged.db")
-        val passphrase = DatabaseKeyManager.getKeyAsPassphrase(context)
-        assertNotNull(passphrase)
+        val passphrase = requireNotNull(
+            DatabaseKeyManager.getKeyAsPassphrase(context)
+        ) {
+            "Database encryption passphrase unavailable in test."
+        }
 
         val stagedRoomDb = AppDatabase.buildConfiguredRoomDatabase(context, restoredStaged.absolutePath, passphrase!!).build()
         stagedRoomDb.transactionDao().insert(Transaction(date = "2023-05-03", title = "RealFilesystemStateRecord", description = "RFS", amount = 500.0, type = "INCOME"))
