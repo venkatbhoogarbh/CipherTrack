@@ -20,12 +20,13 @@ object DatabaseKeyManager {
     private const val LEGACY_PREFS_NAME = "cipher_track_secure_prefs"
     private const val KEY_DB_PASSPHRASE = "encrypted_db_passphrase"
 
-    private fun checkIsFirstInstall(context: Context): Boolean {
+    internal fun checkIsFirstInstall(context: Context): Boolean {
         val dbFile = context.getDatabasePath("CipherTrack_db")
         val dbDir = dbFile.parentFile ?: context.filesDir
         val bakFile = File(dbFile.absolutePath + ".bak")
         val incomingStaged = File(dbDir, "incoming_portable_staged.db")
         val restoredStaged = File(dbDir, "final_restored_staged.db")
+        val exportStaged = File(dbDir, "portable_export_staged.db")
         val journalFile = File(dbFile.absolutePath + "-journal")
         val walFile = File(dbFile.absolutePath + "-wal")
         val shmFile = File(dbFile.absolutePath + "-shm")
@@ -38,6 +39,7 @@ object DatabaseKeyManager {
                            bakFile.exists() ||
                            incomingStaged.exists() ||
                            restoredStaged.exists() ||
+                           exportStaged.exists() ||
                            journalFile.exists() ||
                            walFile.exists() ||
                            shmFile.exists() ||
@@ -51,6 +53,7 @@ object DatabaseKeyManager {
 
     /**
      * Initializes the hardware-backed encryption key if it doesn't already exist and it is positively first install.
+     * Fails explicitly if an existing installation has lost its Keystore alias.
      */
     @Synchronized
     fun initializeKey(context: Context) {
@@ -58,19 +61,21 @@ object DatabaseKeyManager {
             val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER)
             keyStore.load(null)
 
+            val isFirstInstall = checkIsFirstInstall(context)
+
             if (keyStore.containsAlias(KEY_ALIAS)) {
                 return
             }
 
-            val isFirstInstall = checkIsFirstInstall(context)
-
             if (isFirstInstall) {
                 generateHardwareBackedKey()
             } else {
-                Log.e(TAG, "Cannot generate new Keystore key; existing installation artifacts or keys detected.")
+                Log.e(TAG, "Critical: Keystore key alias '$KEY_ALIAS' is missing for an existing installation!")
+                throw DatabaseRecoveryRequiredException("Encryption key missing for existing installation. Recovery required.")
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize key: ${e.message}", e)
+            if (e is DatabaseRecoveryRequiredException) throw e
             throw e
         }
     }
@@ -151,21 +156,37 @@ object DatabaseKeyManager {
 
             var encryptedKeyData = newPrefs.getString(KEY_DB_PASSPHRASE, null)
 
-            // Crash-safe, idempotent migration from legacy shared preferences namespace
+            // Crash-safe, idempotent migration from legacy shared preferences namespace with decryption verification
             if (encryptedKeyData == null && legacyPrefs.contains(KEY_DB_PASSPHRASE)) {
                 val legacyData = legacyPrefs.getString(KEY_DB_PASSPHRASE, null)
                 if (legacyData != null) {
-                    if (!newPrefs.edit().putString(KEY_DB_PASSPHRASE, legacyData).commit()) {
-                        throw IOException("Failed to commit migrated passphrase to new preferences.")
-                    }
-                    if (newPrefs.getString(KEY_DB_PASSPHRASE, null) == legacyData) {
-                        if (!legacyPrefs.edit().remove(KEY_DB_PASSPHRASE).commit()) {
-                            Log.w(TAG, "Failed to clear legacy passphrase entry; maintaining redundancy.")
+                    try {
+                        val parts = legacyData.split(":")
+                        if (parts.size == 2) {
+                            val iv = android.util.Base64.decode(parts[0], android.util.Base64.DEFAULT)
+                            val encryptedBytes = android.util.Base64.decode(parts[1], android.util.Base64.DEFAULT)
+                            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+                            val spec = javax.crypto.spec.GCMParameterSpec(128, iv)
+                            cipher.init(javax.crypto.Cipher.DECRYPT_MODE, secretKey, spec)
+                            cipher.doFinal(encryptedBytes) // Test decryption
+
+                            if (!newPrefs.edit().putString(KEY_DB_PASSPHRASE, legacyData).commit()) {
+                                throw IOException("Failed to commit migrated passphrase to new preferences.")
+                            }
+                            if (newPrefs.getString(KEY_DB_PASSPHRASE, null) == legacyData) {
+                                if (!legacyPrefs.edit().remove(KEY_DB_PASSPHRASE).commit()) {
+                                    Log.w(TAG, "Failed to clear legacy passphrase entry; maintaining redundancy.")
+                                }
+                                encryptedKeyData = legacyData
+                                Log.i(TAG, "Successfully migrated and verified database passphrase to dedicated namespace ($NEW_PREFS_NAME).")
+                            } else {
+                                encryptedKeyData = legacyData
+                            }
+                        } else {
+                            Log.e(TAG, "Legacy passphrase format invalid; preserving legacy record.")
                         }
-                        encryptedKeyData = legacyData
-                        Log.i(TAG, "Successfully migrated database passphrase to dedicated namespace ($NEW_PREFS_NAME).")
-                    } else {
-                        encryptedKeyData = legacyData
+                    } catch (migEx: Exception) {
+                        Log.e(TAG, "Failed to verify legacy passphrase decryption during migration; preserving both records.", migEx)
                     }
                 }
             }

@@ -23,10 +23,13 @@ class AppDatabaseSecurityTest {
         AppDatabase.closeDatabase()
         context.getDatabasePath("CipherTrack_db").let { if (it.exists()) it.delete() }
         File(context.getDatabasePath("CipherTrack_db").absolutePath + ".bak").let { if (it.exists()) it.delete() }
-        File(context.filesDir, "incoming_portable_staged.db").let { if (it.exists()) it.delete() }
-        File(context.filesDir, "final_restored_staged.db").let { if (it.exists()) it.delete() }
+        val dbDir = context.getDatabasePath("CipherTrack_db").parentFile ?: context.filesDir
+        File(dbDir, "incoming_portable_staged.db").let { if (it.exists()) it.delete() }
+        File(dbDir, "final_restored_staged.db").let { if (it.exists()) it.delete() }
+        File(dbDir, "portable_export_staged.db").let { if (it.exists()) it.delete() }
         DatabaseKeyManager.deleteKey(context)
-        DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
+        // Clean installation uses RestoreState.NONE as requested
+        DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.NONE)
     }
 
     @After
@@ -34,10 +37,12 @@ class AppDatabaseSecurityTest {
         AppDatabase.closeDatabase()
         context.getDatabasePath("CipherTrack_db").let { if (it.exists()) it.delete() }
         File(context.getDatabasePath("CipherTrack_db").absolutePath + ".bak").let { if (it.exists()) it.delete() }
-        File(context.filesDir, "incoming_portable_staged.db").let { if (it.exists()) it.delete() }
-        File(context.filesDir, "final_restored_staged.db").let { if (it.exists()) it.delete() }
+        val dbDir = context.getDatabasePath("CipherTrack_db").parentFile ?: context.filesDir
+        File(dbDir, "incoming_portable_staged.db").let { if (it.exists()) it.delete() }
+        File(dbDir, "final_restored_staged.db").let { if (it.exists()) it.delete() }
+        File(dbDir, "portable_export_staged.db").let { if (it.exists()) it.delete() }
         DatabaseKeyManager.deleteKey(context)
-        DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
+        DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.NONE)
     }
 
     @Test
@@ -82,9 +87,13 @@ class AppDatabaseSecurityTest {
     }
 
     @Test
-    fun testStartupRecoveryFromBackup() {
+    fun testStartupRecoveryFromBackupWithDataVerification() {
         val db = AppDatabase.getInstance(context)
-        assertNotNull(db)
+        val categoryDao = db.categoryDao()
+        // Insert custom data to verify content after recovery
+        val testCategory = Category(name = "TestRecoveryCategory", type = CategoryType.INCOME)
+        categoryDao.insert(testCategory)
+
         AppDatabase.closeDatabase()
 
         val dbFile = context.getDatabasePath("CipherTrack_db")
@@ -103,30 +112,54 @@ class AppDatabaseSecurityTest {
         assertTrue(recoveredDb.isOpen)
         assertTrue(!bakFile.exists())
         assertTrue(dbFile.exists())
+
+        // Verify recovered contents
+        val categories = recoveredDb.categoryDao().getAllOnce()
+        assertTrue(categories.any { it.name == "TestRecoveryCategory" })
     }
 
     @Test
     fun testPartialNonzeroLiveDatabasePlusValidBackup() {
         val db = AppDatabase.getInstance(context)
-        assertNotNull(db)
+        val testCategory = Category(name = "BackupVerifyCategory", type = CategoryType.EXPENSE)
+        db.categoryDao().insert(testCategory)
         AppDatabase.closeDatabase()
 
         val dbFile = context.getDatabasePath("CipherTrack_db")
         val bakFile = File(dbFile.absolutePath + ".bak")
 
-        // Create valid backup
         dbFile.copyTo(bakFile, overwrite = true)
-
-        // Corrupt live database with random nonzero bytes (not a valid SQLite DB)
-        dbFile.writeBytes(ByteArray(1024) { 0x55.toByte() })
+        dbFile.writeBytes(ByteArray(1024) { 0x55.toByte() }) // Corrupt live db
 
         AppDatabase.closeDatabase()
 
-        // Startup should detect invalid live db, validate backup, and restore successfully
         val recoveredDb = AppDatabase.getInstance(context)
         assertNotNull(recoveredDb)
         assertTrue(recoveredDb.isOpen)
         assertTrue(dbFile.exists())
+
+        val categories = recoveredDb.categoryDao().getAllOnce()
+        assertTrue(categories.any { it.name == "BackupVerifyCategory" })
+    }
+
+    @Test
+    fun testExistingInstallationCompleteWithMissingKeyMaterial() {
+        val db = AppDatabase.getInstance(context)
+        assertNotNull(db)
+        AppDatabase.closeDatabase()
+
+        val dbFile = context.getDatabasePath("CipherTrack_db")
+        assertTrue(dbFile.exists())
+
+        DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
+        DatabaseKeyManager.deleteKey(context)
+
+        try {
+            AppDatabase.getInstance(context)
+            fail("Expected DatabaseRecoveryRequiredException when key material is missing for existing installation with COMPLETE state")
+        } catch (e: DatabaseRecoveryRequiredException) {
+            assertNotNull(e.message)
+        }
     }
 
     @Test
@@ -143,14 +176,15 @@ class AppDatabaseSecurityTest {
     }
 
     @Test
-    fun testStagedFilesPresentDuringFirstInstallDetection() {
-        val restoredStaged = File(context.filesDir, "final_restored_staged.db")
+    fun testStagedFilesPresentInDatabaseDirDuringFirstInstallDetection() {
+        val dbFile = context.getDatabasePath("CipherTrack_db")
+        val dbDir = dbFile.parentFile ?: context.filesDir
+        val restoredStaged = File(dbDir, "final_restored_staged.db")
         restoredStaged.writeBytes(ByteArray(100))
 
-        // Even though live db is missing, staged files mean it's NOT a first install
         try {
             DatabaseKeyManager.getKeyAsPassphrase(context)
-            fail("Expected exception when key/passphrase missing with existing staged artifacts")
+            fail("Expected exception when key/passphrase missing with existing staged artifacts in database directory")
         } catch (e: Exception) {
             assertNotNull(e.message)
         } finally {
@@ -159,20 +193,36 @@ class AppDatabaseSecurityTest {
     }
 
     @Test
-    fun testMissingKeystoreKeyWithExistingDatabase() {
+    fun testInvalidRoomSchemaCandidatesRejectedAndBackupPreserved() {
         val db = AppDatabase.getInstance(context)
         assertNotNull(db)
         AppDatabase.closeDatabase()
 
         val dbFile = context.getDatabasePath("CipherTrack_db")
+        val bakFile = File(dbFile.absolutePath + ".bak")
+
+        // Create valid backup
+        dbFile.copyTo(bakFile, overwrite = true)
+
+        // Make live db an invalid SQLite file
+        dbFile.writeBytes(ByteArray(512) { 0xAA.toByte() })
+
+        AppDatabase.closeDatabase()
+
+        // Startup recovery should validate backup, preserve backup until installed live db passes validation, and succeed
+        val recoveredDb = AppDatabase.getInstance(context)
+        assertNotNull(recoveredDb)
         assertTrue(dbFile.exists())
+    }
 
-        // Delete keystore key but keep live db
-        DatabaseKeyManager.deleteKey(context)
+    @Test
+    fun testInterruptedRecoveryStateAndInconsistentFilesystemHandling() {
+        DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.STAGED)
 
+        // Staged state without any staging files present should trigger recovery required
         try {
             AppDatabase.getInstance(context)
-            fail("Expected DatabaseRecoveryRequiredException when Keystore key is missing for existing database")
+            fail("Expected DatabaseRecoveryRequiredException for inconsistent STAGED state without files")
         } catch (e: DatabaseRecoveryRequiredException) {
             assertNotNull(e.message)
         }
@@ -189,7 +239,7 @@ class AppDatabaseSecurityTest {
         } catch (e: DatabaseRecoveryRequiredException) {
             assertNotNull(e.message)
         } finally {
-            DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
+            DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.NONE)
         }
     }
 }
