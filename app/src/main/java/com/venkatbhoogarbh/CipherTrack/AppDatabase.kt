@@ -7,6 +7,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import android.content.Context
 import android.util.Log
+import net.sqlcipher.database.SQLiteDatabase
+import net.sqlcipher.database.SupportFactory
 import java.io.File
 
 class DatabaseRecoveryRequiredException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
@@ -36,7 +38,6 @@ abstract class AppDatabase : RoomDatabase() {
                 )
 
                 // 2. Create the new transactions table with the correct schema
-                // Match the expected schema from the crash log exactly
                 database.execSQL(
                     """
                     CREATE TABLE transactions_new (
@@ -104,6 +105,42 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal fun buildConfiguredRoomDatabase(
+            context: Context,
+            dbPath: String,
+            passphrase: ByteArray
+        ): RoomDatabase.Builder<AppDatabase> {
+            val builder = Room.databaseBuilder(context, AppDatabase::class.java, dbPath)
+                .allowMainThreadQueries()
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+            val factory = SupportFactory(passphrase)
+            builder.openHelperFactory(factory)
+            return builder
+        }
+
+        internal fun isDatabaseValid(context: Context, file: File, passphrase: ByteArray): Boolean {
+            if (!file.exists() || file.length() == 0L) return false
+            SQLiteDatabase.loadLibs(context)
+            return try {
+                val sqliteDb = SQLiteDatabase.openDatabase(
+                    file.absolutePath, passphrase, null, SQLiteDatabase.OPEN_READONLY, null, null
+                )
+                sqliteDb.rawQuery("PRAGMA integrity_check;", null).use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val res = cursor.getString(0)
+                        res == "ok"
+                    } else {
+                        false
+                    }
+                }.also {
+                    sqliteDb.close()
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Database validation failed for ${file.name}: ${e.message}")
+                false
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 try {
@@ -112,9 +149,13 @@ abstract class AppDatabase : RoomDatabase() {
                     val message = e.message ?: ""
                     val dbFile = context.getDatabasePath("CipherTrack_db")
 
+                    if (e is DatabaseRecoveryRequiredException) {
+                        Log.e(TAG, "Database recovery required: ${e.message}", e)
+                        throw e
+                    }
+
                     if (dbFile.exists() && (message.contains("file is not a database") || message.contains("file is encrypted or is not a database") || message.contains("sqlcipher") || message.contains("decryption"))) {
                         Log.e(TAG, "Encrypted database open failure detected. Preserving data and requiring user-facing recovery...", e)
-                        // NEVER delete database file or keys automatically!
                         throw DatabaseRecoveryRequiredException(
                             "Existing database could not be decrypted or opened. Please restore from an encrypted backup.",
                             e
@@ -132,71 +173,117 @@ abstract class AppDatabase : RoomDatabase() {
             SecurityManager.waitForCheck(1000)
 
             val dbFile = context.getDatabasePath("CipherTrack_db")
+            val dbDir = dbFile.parentFile ?: context.filesDir
             val bakFile = File(dbFile.absolutePath + ".bak")
+            val incomingStaged = File(dbDir, "incoming_portable_staged.db")
+            val restoredStaged = File(dbDir, "final_restored_staged.db")
+
             val restoreState = DatabaseBackupUtil.getRestoreState(context)
 
             if (restoreState == DatabaseBackupUtil.RestoreState.RECOVERY_REQUIRED) {
                 throw DatabaseRecoveryRequiredException("Application is in recovery-required state due to an incomplete database operation.")
             }
 
-            // Handle missing or partial live database when .bak or restore artifacts exist
-            if (!dbFile.exists() || dbFile.length() == 0L) {
-                if (dbFile.exists() && dbFile.length() == 0L) {
-                    Log.w(TAG, "Live database file is empty (0 bytes). Removing empty file for recovery...")
-                    dbFile.delete()
+            // Retrieve passphrase early to validate existing files securely
+            val passphrase = try {
+                DatabaseKeyManager.getKeyAsPassphrase(context)
+            } catch (e: Exception) {
+                if (dbFile.exists() || bakFile.exists() || restoredStaged.exists() || incomingStaged.exists()) {
+                    throw DatabaseRecoveryRequiredException("Failed to retrieve encryption key for existing database/artifacts: ${e.message}", e)
                 }
+                null
+            }
+
+            // Check if multiple ambiguous candidate files exist without clear valid status
+            val existingCandidates = listOf(dbFile, bakFile, restoredStaged, incomingStaged).filter { it.exists() && it.length() > 0L }
+            if (existingCandidates.size > 2 && passphrase != null) {
+                // If multiple backups/staged files exist alongside live db, verify validity
+                val validCount = existingCandidates.count { isDatabaseValid(context, it, passphrase) }
+                if (validCount > 1) {
+                    throw DatabaseRecoveryRequiredException("Multiple valid candidate database files exist and recovery cannot establish uniqueness.")
+                }
+            }
+
+            // Inspect live database validity (without relying solely on file size)
+            val isLiveValid = if (dbFile.exists() && passphrase != null) {
+                isDatabaseValid(context, dbFile, passphrase)
+            } else {
+                !dbFile.exists()
+            }
+
+            if (!isLiveValid) {
+                Log.w(TAG, "Live database is invalid, corrupted, or partial.")
+                // If backup exists, validate it using SQLCipher and intended key before restoring it
                 if (bakFile.exists()) {
-                    Log.w(TAG, "Live database missing but .bak backup found! Restoring from .bak...")
-                    try {
-                        bakFile.copyTo(dbFile, overwrite = true)
+                    if (passphrase != null && isDatabaseValid(context, bakFile, passphrase)) {
+                        Log.w(TAG, "Valid backup found (.bak). Restoring live database from valid backup...")
+                        if (dbFile.exists()) {
+                            dbFile.delete()
+                        }
+                        if (!bakFile.renameTo(dbFile)) {
+                            throw DatabaseRecoveryRequiredException("Failed to atomically rename valid .bak backup to live database.")
+                        }
                         bakFile.delete()
                         DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Failed to restore from .bak during startup recovery", e)
-                        throw DatabaseRecoveryRequiredException("Database missing and .bak recovery failed: ${e.message}", e)
+                    } else {
+                        Log.e(TAG, "Backup (.bak) is missing, empty, or invalid. Preserving files and requiring recovery.")
+                        throw DatabaseRecoveryRequiredException("Live database is invalid and backup (.bak) could not be validated.")
                     }
+                } else if (restoredStaged.exists() && passphrase != null && isDatabaseValid(context, restoredStaged, passphrase)) {
+                    Log.w(TAG, "Restored staged file is valid. Installing as live database...")
+                    if (dbFile.exists()) dbFile.delete()
+                    if (!restoredStaged.renameTo(dbFile)) {
+                        throw DatabaseRecoveryRequiredException("Failed to atomically rename staged restored database to live database.")
+                    }
+                    restoredStaged.delete()
+                    DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
+                } else {
+                    Log.e(TAG, "Live database invalid and no valid backup/staged file found. Preserving all files.")
+                    throw DatabaseRecoveryRequiredException("Live database is invalid or partial, and no valid backup exists.")
+                }
+            } else if (!dbFile.exists()) {
+                // Live database is missing
+                if (bakFile.exists()) {
+                    if (passphrase != null && isDatabaseValid(context, bakFile, passphrase)) {
+                        Log.w(TAG, "Live database missing but valid .bak backup found. Restoring...")
+                        if (!bakFile.renameTo(dbFile)) {
+                            throw DatabaseRecoveryRequiredException("Failed to atomically rename .bak backup to live database.")
+                        }
+                        bakFile.delete()
+                        DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
+                    } else {
+                        throw DatabaseRecoveryRequiredException("Live database missing and .bak backup failed validation.")
+                    }
+                } else if (restoredStaged.exists() && passphrase != null && isDatabaseValid(context, restoredStaged, passphrase)) {
+                    if (!restoredStaged.renameTo(dbFile)) {
+                        throw DatabaseRecoveryRequiredException("Failed to atomically rename staged restored database to live database.")
+                    }
+                    restoredStaged.delete()
+                    DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
                 } else if (restoreState != DatabaseBackupUtil.RestoreState.NONE && restoreState != DatabaseBackupUtil.RestoreState.COMPLETE) {
                     throw DatabaseRecoveryRequiredException("Interrupted database operation detected (state: $restoreState). Recovery required.")
                 }
             }
 
             // If environment is compromised, avoid initializing a persistent DB to prevent crashes.
-            // Build an in-memory DB as a safe fallback (non-persistent, ephemeral).
             if (SecurityManager.isEnvironmentCompromised) {
                 Log.w(TAG, "Environment compromised — initializing in-memory fallback database")
                 val memDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
                     .allowMainThreadQueries()
-                    .addMigrations(MIGRATION_2_3)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigration()
                     .build().also { INSTANCE = it }
                 return memDb
             }
 
-            // Initialize the hardware-backed encryption key
+            // Ensure key is initialized if it's first install
             DatabaseKeyManager.initializeKey(context)
 
-            val passphrase = DatabaseKeyManager.getKeyAsPassphrase(context)
-            if (passphrase == null) {
-                throw IllegalStateException("Failed to retrieve database encryption key from AndroidKeyStore")
-            }
+            val activePassphrase = DatabaseKeyManager.getKeyAsPassphrase(context)
+                ?: throw IllegalStateException("Failed to retrieve database encryption key from AndroidKeyStore")
 
             try {
-                // Create Room database builder
-                val builder = Room.databaseBuilder(context, AppDatabase::class.java, "CipherTrack_db")
-                    .allowMainThreadQueries()
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
-
-                // Mandatory SQLCipher SupportFactory configuration (Fail-Closed)
-                val supportFactoryClass = Class.forName("net.sqlcipher.database.SupportFactory")
-                val constructor = supportFactoryClass.getConstructor(ByteArray::class.java)
-                val factory = constructor.newInstance(passphrase)
-                
-                val openHelperFactoryMethod = builder.javaClass.getDeclaredMethod(
-                    "openHelperFactory",
-                    androidx.sqlite.db.SupportSQLiteOpenHelper.Factory::class.java
-                )
-                openHelperFactoryMethod.invoke(builder, factory)
-
+                val builder = buildConfiguredRoomDatabase(context, "CipherTrack_db", activePassphrase)
                 val db = builder.build()
                 
                 // Trigger actual database open to catch encryption errors early
@@ -208,8 +295,7 @@ abstract class AppDatabase : RoomDatabase() {
                 Log.e(TAG, "Critical database initialization failure: ${e.message}", e)
                 throw if (e is IllegalStateException) e else IllegalStateException("Failed to initialize encrypted database: ${e.message}", e)
             } finally {
-                // Securely zero out key buffer in memory
-                passphrase.fill(0)
+                activePassphrase.fill(0)
             }
         }
 

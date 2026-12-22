@@ -179,6 +179,11 @@ object DatabaseBackupUtil {
             tempIncomingFile.delete()
         }
 
+        if (!tempRestoredFile.exists() || tempRestoredFile.length() == 0L) {
+            setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+            throw IOException("Restored database file is missing or empty.")
+        }
+
         // Validate integrity of tempRestoredFile using hardware key
         val validationDb = try {
             SQLiteDatabase.openDatabase(
@@ -207,27 +212,10 @@ object DatabaseBackupUtil {
         }
 
         // Room Schema Compatibility Validation with SQLCipher SupportFactory
-        val tempRoomBuilder = Room.databaseBuilder(context, AppDatabase::class.java, tempRestoredFile.absolutePath)
-            .allowMainThreadQueries()
-            .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
-
-        try {
-            val supportFactoryClass = Class.forName("net.sqlcipher.database.SupportFactory")
-            val constructor = supportFactoryClass.getConstructor(ByteArray::class.java)
-            val factory = constructor.newInstance(hardwareKey)
-            val openHelperFactoryMethod = tempRoomBuilder.javaClass.getDeclaredMethod(
-                "openHelperFactory",
-                androidx.sqlite.db.SupportSQLiteOpenHelper.Factory::class.java
-            )
-            openHelperFactoryMethod.invoke(tempRoomBuilder, factory)
-        } catch (e: Exception) {
-            setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
-            throw IOException("Failed to configure SQLCipher for temporary Room validation: ${e.message}", e)
-        }
-
+        val tempRoomBuilder = AppDatabase.buildConfiguredRoomDatabase(context, tempRestoredFile.absolutePath, hardwareKey)
         val tempRoomDb = tempRoomBuilder.build()
         try {
-            tempRoomDb.openHelper.writableDatabase
+            tempRoomDb.openHelper.readableDatabase
         } catch (e: Exception) {
             setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
             throw IOException("Restored database failed Room schema compatibility check: ${e.message}", e)
@@ -237,22 +225,27 @@ object DatabaseBackupUtil {
 
         setRestoreState(context, RestoreState.RESTORE_VALIDATED)
 
-        // Atomic replacement with rollback protection
+        // Atomic replacement with strict rollback protection (NO non-atomic copy fallbacks)
         AppDatabase.closeDatabase()
 
         val backupLiveFile = File(dbFile.absolutePath + ".bak")
         if (dbFile.exists()) {
             if (!dbFile.renameTo(backupLiveFile)) {
-                dbFile.copyTo(backupLiveFile, overwrite = true)
+                setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                throw IOException("Atomic rename of live database to backup (.bak) failed. Preserving existing database.")
             }
         }
         setRestoreState(context, RestoreState.BACKUP_CREATED)
 
         try {
-            if (dbFile.exists()) dbFile.delete()
-            File(dbFile.absolutePath + "-journal").delete()
-            File(dbFile.absolutePath + "-wal").delete()
-            File(dbFile.absolutePath + "-shm").delete()
+            if (dbFile.exists()) {
+                if (!dbFile.delete()) {
+                    throw IOException("Failed to delete old live database file.")
+                }
+            }
+            File(dbFile.absolutePath + "-journal").takeIf { it.exists() }?.let { if (!it.delete()) throw IOException("Failed to delete journal.") }
+            File(dbFile.absolutePath + "-wal").takeIf { it.exists() }?.let { if (!it.delete()) throw IOException("Failed to delete wal.") }
+            File(dbFile.absolutePath + "-shm").takeIf { it.exists() }?.let { if (!it.delete()) throw IOException("Failed to delete shm.") }
             setRestoreState(context, RestoreState.LIVE_DATABASE_MOVED)
 
             // Atomic rename on the exact same filesystem directory
@@ -262,19 +255,31 @@ object DatabaseBackupUtil {
 
             setRestoreState(context, RestoreState.RESTORED_DATABASE_INSTALLED)
 
-            if (backupLiveFile.exists()) backupLiveFile.delete()
-            if (tempRestoredFile.exists()) tempRestoredFile.delete()
+            if (backupLiveFile.exists()) {
+                if (!backupLiveFile.delete()) {
+                    Log.w(TAG, "Failed to delete backup live file after successful installation.")
+                }
+            }
+            if (tempRestoredFile.exists()) {
+                if (!tempRestoredFile.delete()) {
+                    Log.w(TAG, "Failed to delete temporary restored file after successful installation.")
+                }
+            }
             setRestoreState(context, RestoreState.COMPLETE)
         } catch (e: Exception) {
             Log.e(TAG, "Restoration installation failed, rolling back...", e)
             if (backupLiveFile.exists()) {
                 try {
-                    if (dbFile.exists()) dbFile.delete()
-                    if (!backupLiveFile.renameTo(dbFile)) {
-                        backupLiveFile.copyTo(dbFile, overwrite = true)
+                    if (dbFile.exists()) {
+                        dbFile.delete()
                     }
-                    backupLiveFile.delete()
-                    Log.i(TAG, "Successfully rolled back to original database.")
+                    // Rollback using atomic rename ONLY (NO copy fallback)
+                    if (!backupLiveFile.renameTo(dbFile)) {
+                        Log.e(TAG, "Critical: Rollback atomic rename failed! Preserving backupLiveFile and entering RECOVERY_REQUIRED.")
+                    } else {
+                        Log.i(TAG, "Successfully rolled back to original database via atomic rename.")
+                        backupLiveFile.delete()
+                    }
                 } catch (rollbackEx: Exception) {
                     Log.e(TAG, "Fatal: Rollback failed!", rollbackEx)
                 }

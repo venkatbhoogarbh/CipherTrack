@@ -20,6 +20,35 @@ object DatabaseKeyManager {
     private const val LEGACY_PREFS_NAME = "cipher_track_secure_prefs"
     private const val KEY_DB_PASSPHRASE = "encrypted_db_passphrase"
 
+    private fun checkIsFirstInstall(context: Context): Boolean {
+        val dbFile = context.getDatabasePath("CipherTrack_db")
+        val dbDir = dbFile.parentFile ?: context.filesDir
+        val bakFile = File(dbFile.absolutePath + ".bak")
+        val incomingStaged = File(dbDir, "incoming_portable_staged.db")
+        val restoredStaged = File(dbDir, "final_restored_staged.db")
+        val journalFile = File(dbFile.absolutePath + "-journal")
+        val walFile = File(dbFile.absolutePath + "-wal")
+        val shmFile = File(dbFile.absolutePath + "-shm")
+
+        val newPrefs = context.getSharedPreferences(NEW_PREFS_NAME, Context.MODE_PRIVATE)
+        val legacyPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+        val restoreState = DatabaseBackupUtil.getRestoreState(context)
+
+        val hasArtifacts = dbFile.exists() ||
+                           bakFile.exists() ||
+                           incomingStaged.exists() ||
+                           restoredStaged.exists() ||
+                           journalFile.exists() ||
+                           walFile.exists() ||
+                           shmFile.exists() ||
+                           restoreState != DatabaseBackupUtil.RestoreState.NONE
+
+        return !hasArtifacts &&
+               !newPrefs.contains(KEY_DB_PASSPHRASE) &&
+               !legacyPrefs.contains(KEY_DB_PASSPHRASE) &&
+               !SecureStorage.isOnboardingComplete()
+    }
+
     /**
      * Initializes the hardware-backed encryption key if it doesn't already exist and it is positively first install.
      */
@@ -33,18 +62,7 @@ object DatabaseKeyManager {
                 return
             }
 
-            val dbFile = context.getDatabasePath("CipherTrack_db")
-            val bakFile = File(dbFile.absolutePath + ".bak")
-            val newPrefs = context.getSharedPreferences(NEW_PREFS_NAME, Context.MODE_PRIVATE)
-            val legacyPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
-            val restoreState = DatabaseBackupUtil.getRestoreState(context)
-
-            val isFirstInstall = !dbFile.exists() &&
-                                 !bakFile.exists() &&
-                                 restoreState == DatabaseBackupUtil.RestoreState.NONE &&
-                                 !newPrefs.contains(KEY_DB_PASSPHRASE) &&
-                                 !legacyPrefs.contains(KEY_DB_PASSPHRASE) &&
-                                 !SecureStorage.isOnboardingComplete()
+            val isFirstInstall = checkIsFirstInstall(context)
 
             if (isFirstInstall) {
                 generateHardwareBackedKey()
@@ -101,18 +119,9 @@ object DatabaseKeyManager {
      */
     @Synchronized
     fun getKeyAsPassphrase(context: Context): ByteArray? {
-        val dbFile = context.getDatabasePath("CipherTrack_db")
-        val bakFile = File(dbFile.absolutePath + ".bak")
+        val isFirstInstall = checkIsFirstInstall(context)
         val newPrefs = context.getSharedPreferences(NEW_PREFS_NAME, Context.MODE_PRIVATE)
         val legacyPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
-        val restoreState = DatabaseBackupUtil.getRestoreState(context)
-
-        val isFirstInstall = !dbFile.exists() &&
-                             !bakFile.exists() &&
-                             restoreState == DatabaseBackupUtil.RestoreState.NONE &&
-                             !newPrefs.contains(KEY_DB_PASSPHRASE) &&
-                             !legacyPrefs.contains(KEY_DB_PASSPHRASE) &&
-                             !SecureStorage.isOnboardingComplete()
 
         return try {
             val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER)
