@@ -88,5 +88,3 @@ CipherTrack is designed with defense-in-depth layers aligned with modern mobile 
 * `RootDetectionUtil.kt` – Multi-vector root and compromise detection.
 * `AIViewModel.kt` – On-device LLM inference, strict financial system prompt guardrails, and `\add` command parsing.
 * `BackupRestoreActivity.kt` – Password-encrypted AES-256-GCM database export and restore.
-
-## 📄 License
