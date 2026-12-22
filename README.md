@@ -29,7 +29,6 @@ Download the latest release of CipherTrack directly to your Android device:
 * **100% Offline & Private:** No remote servers, no cloud syncing, and zero external telemetry.
 * **Encrypted Financial Tracking:** Log daily income and expenses manually, via voice input, or through local receipt scanning.
 * **On-Device AI Assistant (FinBot):** Powered by **Gemma 3 1B IT** running locally via LiteRT-LM / MediaPipe GenAI. Strictly constrained to personal finance topics and supports macro commands (e.g., `\add`, `\monthsum`) with **RAM-only ephemeral chat sessions** that shred history the moment you leave the screen.
-* **Local OCR Receipt Scanning:** Extracts text from bills directly in memory using **Google ML Kit**—images are never written to disk or uploaded.
 * **Self-Contained PIN Lock:** Custom in-app PIN authentication with a **randomized keypad layout** (`ScrambledKeypadEngine`) to prevent shoulder-surfing and pattern analysis.
 * **Encrypted Portable Backups:** Export and restore your database across devices using a user-provided password protected by **PBKDF2-HMAC-SHA512** (210,000 iterations) and **AES-256-GCM**.
 * **40-Character Recovery Key:** Cryptographically secure alphanumeric recovery key (`XXXXX-...` formatted and downloadable as `ciphertrack_backup_key.txt`) for resetting your PIN safely.
@@ -53,7 +52,7 @@ CipherTrack is designed with defense-in-depth layers aligned with modern mobile 
 * **UI:** Jetpack Compose / Android XML & ViewModel
 * **Database:** Room Persistence Library + SQLCipher
 * **Security:** Android Keystore (StrongBox/TEE), EncryptedSharedPreferences, PBKDF2-HMAC-SHA512, AES-256-GCM
-* **On-Device AI & ML:** MediaPipe Tasks GenAI / LiteRT-LM (`Gemma 3 1B IT`), Google ML Kit Text Recognition
+* **On-Device AI & ML:** MediaPipe Tasks GenAI / LiteRT-LM (`Gemma 3 1B IT`)
 * **Build Optimization:** R8 / ProGuard minification (`isMinifyEnabled = true`) and resource shrinking (`isShrinkResources = true`)
 
 ## 🚀 Build from Source (For Developers)
@@ -68,7 +67,7 @@ CipherTrack is designed with defense-in-depth layers aligned with modern mobile 
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/your-username/CipherTrack.git
+   git clone https://github.com/venkatbhoogarbh/CipherTrack.git
    cd CipherTrack
    ```
 
