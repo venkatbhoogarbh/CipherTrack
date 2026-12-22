@@ -7,9 +7,7 @@
 ### 1. Download the APK
 Download the latest release of CipherTrack directly to your Android device:
 
-> **[⬇️ Download CipherTrack APK (v1.0)](YOUR_APK_DOWNLOAD_LINK_HERE)**
-
-*(Replace `YOUR_APK_DOWNLOAD_LINK_HERE` with your GitHub Releases, Google Drive, or direct APK URL.)*
+> **[⬇️ Download CipherTrack APK (v1.0)](https://github.com/venkatbhoogarbh/CipherTrack)**
 
 ### 2. Installation Steps
 1. Open the downloaded `.apk` file on your Android device.
@@ -18,7 +16,7 @@ Download the latest release of CipherTrack directly to your Android device:
 
 ### 3. Quick Start Guide
 1. **Initial Setup:** On first launch, create your master **PIN** using the randomized keypad and securely save your **40-character Recovery Key** (`ciphertrack_backup_key.txt`).
-2. **Track Finances:** Add income and expenses manually, via voice input, or by scanning English receipts with the in-memory OCR scanner.
+2. **Track Finances:** Add income and expenses manually, or via voice input.
 3. **Use the Smart Console / FinBot:**
    * **All Android Versions:** Use instant, 0 MB commands like `\add`, `\monthsum`, or `\weeksummary`.
    * **Android 15+:** Optionally download the local **Gemma 3 1B IT** model for private, conversational AI finance assistance (stored locally on your device, with RAM-only chat history).
@@ -92,16 +90,4 @@ CipherTrack is designed with defense-in-depth layers aligned with modern mobile 
 * `AIViewModel.kt` – On-device LLM inference, strict financial system prompt guardrails, and `\add` command parsing.
 * `BackupRestoreActivity.kt` – Password-encrypted AES-256-GCM database export and restore.
 
-## 🔍 Release Hardening Checklist
-
-Before shipping a production build:
-
-* [ ] Verify `android:allowBackup="false"` and `android:debuggable="false"` in `AndroidManifest.xml`.
-* [ ] Confirm all internal activities (except the launcher `AppLockActivity`) have `android:exported="false"`.
-* [ ] Remove any legacy storage permissions (such as `READ_EXTERNAL_STORAGE`) in favor of the Android Photo Picker / SAF.
-* [ ] Verify `abiFilters` in `app/build.gradle.kts` (`armeabi-v7a`, `arm64-v8a`) to keep the release APK compact.
-* [ ] Inspect the signed release APK with **JADX** to confirm R8 obfuscation and zero hardcoded secrets.
-
 ## 📄 License
-
-This project is intended for personal and educational use. Update this section with your preferred open-source or proprietary license (e.g., MIT).
