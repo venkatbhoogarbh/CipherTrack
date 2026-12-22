@@ -28,7 +28,6 @@ class AppDatabaseSecurityTest {
         File(dbDir, "final_restored_staged.db").let { if (it.exists()) it.delete() }
         File(dbDir, "portable_export_staged.db").let { if (it.exists()) it.delete() }
         DatabaseKeyManager.deleteKey(context)
-        // Clean installation uses RestoreState.NONE as requested
         DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.NONE)
     }
 
@@ -90,7 +89,6 @@ class AppDatabaseSecurityTest {
     fun testStartupRecoveryFromBackupWithDataVerification() {
         val db = AppDatabase.getInstance(context)
         val categoryDao = db.categoryDao()
-        // Insert custom data to verify content after recovery
         val testCategory = Category(name = "TestRecoveryCategory", type = CategoryType.INCOME)
         categoryDao.insert(testCategory)
 
@@ -113,7 +111,6 @@ class AppDatabaseSecurityTest {
         assertTrue(!bakFile.exists())
         assertTrue(dbFile.exists())
 
-        // Verify recovered contents
         val categories = recoveredDb.categoryDao().getAllOnce()
         assertTrue(categories.any { it.name == "TestRecoveryCategory" })
     }
@@ -129,7 +126,7 @@ class AppDatabaseSecurityTest {
         val bakFile = File(dbFile.absolutePath + ".bak")
 
         dbFile.copyTo(bakFile, overwrite = true)
-        dbFile.writeBytes(ByteArray(1024) { 0x55.toByte() }) // Corrupt live db
+        dbFile.writeBytes(ByteArray(1024) { 0x55.toByte() })
 
         AppDatabase.closeDatabase()
 
@@ -201,15 +198,11 @@ class AppDatabaseSecurityTest {
         val dbFile = context.getDatabasePath("CipherTrack_db")
         val bakFile = File(dbFile.absolutePath + ".bak")
 
-        // Create valid backup
         dbFile.copyTo(bakFile, overwrite = true)
-
-        // Make live db an invalid SQLite file
         dbFile.writeBytes(ByteArray(512) { 0xAA.toByte() })
 
         AppDatabase.closeDatabase()
 
-        // Startup recovery should validate backup, preserve backup until installed live db passes validation, and succeed
         val recoveredDb = AppDatabase.getInstance(context)
         assertNotNull(recoveredDb)
         assertTrue(dbFile.exists())
@@ -219,7 +212,6 @@ class AppDatabaseSecurityTest {
     fun testInterruptedRecoveryStateAndInconsistentFilesystemHandling() {
         DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.STAGED)
 
-        // Staged state without any staging files present should trigger recovery required
         try {
             AppDatabase.getInstance(context)
             fail("Expected DatabaseRecoveryRequiredException for inconsistent STAGED state without files")
@@ -251,7 +243,7 @@ class AppDatabaseSecurityTest {
 
         val dbFile = context.getDatabasePath("CipherTrack_db")
         assertTrue(dbFile.exists())
-        dbFile.delete() // Remove live database
+        dbFile.delete()
 
         assertTrue(!dbFile.exists())
 
@@ -260,7 +252,7 @@ class AppDatabaseSecurityTest {
             fail("Expected DatabaseRecoveryRequiredException when live database is missing for an existing installation with no backup/staged file")
         } catch (e: DatabaseRecoveryRequiredException) {
             assertNotNull(e.message)
-            assertTrue(!dbFile.exists()) // Ensure no empty database was created!
+            assertTrue(!dbFile.exists())
         }
     }
 
@@ -289,21 +281,68 @@ class AppDatabaseSecurityTest {
     }
 
     @Test
-    fun testInterruptedRestoreStateReconciliation() {
-        val db = AppDatabase.getInstance(context)
-        assertNotNull(db)
+    fun testRestoredValidatedInterruptionPreservesAndInstallsStagedReplacement() {
+        val db1 = AppDatabase.getInstance(context)
+        val dao1 = db1.transactionDao()
+        dao1.insert(Transaction(date = "2023-01-01", title = "OldLiveRecord", description = "Old", amount = 100.0, type = "INCOME"))
         AppDatabase.closeDatabase()
 
         val dbFile = context.getDatabasePath("CipherTrack_db")
-        val bakFile = File(dbFile.absolutePath + ".bak")
-        dbFile.copyTo(bakFile, overwrite = true)
-        dbFile.delete()
+        assertTrue(dbFile.exists())
+
+        val dbDir = dbFile.parentFile ?: context.filesDir
+        val restoredStaged = File(dbDir, "final_restored_staged.db")
+        val passphrase = DatabaseKeyManager.getKeyAsPassphrase(context)
+        assertNotNull(passphrase)
+
+        val stagedRoomDb = AppDatabase.buildConfiguredRoomDatabase(context, restoredStaged.absolutePath, passphrase!!).build()
+        stagedRoomDb.transactionDao().insert(Transaction(date = "2023-01-02", title = "StagedReplacementRecord", description = "Staged", amount = 200.0, type = "INCOME"))
+        stagedRoomDb.close()
+
+        assertTrue(restoredStaged.exists())
 
         DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.RESTORE_VALIDATED)
 
         val recoveredDb = AppDatabase.getInstance(context)
         assertNotNull(recoveredDb)
         assertTrue(recoveredDb.isOpen)
+
+        val transactions = recoveredDb.transactionDao().getAllOnce()
+        assertTrue(transactions.any { it.title == "StagedReplacementRecord" })
+        assertTrue(transactions.none { it.title == "OldLiveRecord" })
+
+        passphrase.fill(0)
+    }
+
+    @Test
+    fun testInterruptionAfterBackupCreatedAndLiveMovedAndRestoredInstalled() {
+        val db1 = AppDatabase.getInstance(context)
+        val dao1 = db1.transactionDao()
+        dao1.insert(Transaction(date = "2023-01-01", title = "BackupCreatedRecord", description = "BC", amount = 10.0, type = "INCOME"))
+        AppDatabase.closeDatabase()
+
+        val dbFile = context.getDatabasePath("CipherTrack_db")
+        val bakFile = File(dbFile.absolutePath + ".bak")
+        dbFile.copyTo(bakFile, overwrite = true)
+
+        val dbDir = dbFile.parentFile ?: context.filesDir
+        val restoredStaged = File(dbDir, "final_restored_staged.db")
+        val passphrase = DatabaseKeyManager.getKeyAsPassphrase(context)
+        assertNotNull(passphrase)
+
+        val stagedRoomDb = AppDatabase.buildConfiguredRoomDatabase(context, restoredStaged.absolutePath, passphrase!!).build()
+        stagedRoomDb.transactionDao().insert(Transaction(date = "2023-01-02", title = "StagedInBackupCreated", description = "SIB", amount = 20.0, type = "INCOME"))
+        stagedRoomDb.close()
+
+        DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.BACKUP_CREATED)
+
+        val recoveredDb = AppDatabase.getInstance(context)
+        assertNotNull(recoveredDb)
+        assertTrue(recoveredDb.isOpen)
+        val txs = recoveredDb.transactionDao().getAllOnce()
+        assertTrue(txs.any { it.title == "StagedInBackupCreated" })
+
+        passphrase.fill(0)
     }
 
     @Test

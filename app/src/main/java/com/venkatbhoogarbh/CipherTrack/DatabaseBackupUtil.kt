@@ -257,12 +257,20 @@ object DatabaseBackupUtil {
 
             if (backupLiveFile.exists()) {
                 if (!backupLiveFile.delete()) {
-                    Log.w(TAG, "Failed to delete backup live file after successful installation.")
+                    setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                    throw IOException("Failed to delete backup live file after successful installation.")
                 }
             }
             if (tempRestoredFile.exists()) {
                 if (!tempRestoredFile.delete()) {
-                    Log.w(TAG, "Failed to delete temporary restored file after successful installation.")
+                    setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                    throw IOException("Failed to delete temporary restored file after successful installation.")
+                }
+            }
+            if (tempIncomingFile.exists()) {
+                if (!tempIncomingFile.delete()) {
+                    setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                    throw IOException("Failed to delete incoming staged file after successful installation.")
                 }
             }
             setRestoreState(context, RestoreState.COMPLETE)

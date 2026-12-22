@@ -282,36 +282,134 @@ abstract class AppDatabase : RoomDatabase() {
                     else -> {}
                 }
 
-                // Reconcile RESTORED_DATABASE_INSTALLED and RESTORE_VALIDATED states during startup
-                if (restoreState == DatabaseBackupUtil.RestoreState.RESTORE_VALIDATED || restoreState == DatabaseBackupUtil.RestoreState.RESTORED_DATABASE_INSTALLED) {
-                    if (dbFile.exists() && passphrase != null && isDatabaseValid(context, dbFile, passphrase)) {
-                        Log.i(TAG, "Reconciling incomplete restore state ($restoreState) with valid live database to COMPLETE.")
-                        if (bakFile.exists()) bakFile.delete()
-                        if (restoredStaged.exists()) restoredStaged.delete()
-                        if (incomingStaged.exists()) incomingStaged.delete()
-                        DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
-                    } else if (restoredStaged.exists() && passphrase != null && isDatabaseValid(context, restoredStaged, passphrase)) {
-                        Log.i(TAG, "Installing validated staged database during state reconciliation...")
-                        clearSidecars(dbFile)
-                        if (dbFile.exists()) dbFile.delete()
-                        if (!restoredStaged.renameTo(dbFile)) {
-                            throw DatabaseRecoveryRequiredException("Failed to rename staged database during reconciliation.")
+                // Reconcile incomplete restore states during startup according to operation ordering
+                when (restoreState) {
+                    DatabaseBackupUtil.RestoreState.RESTORE_VALIDATED -> {
+                        if (restoredStaged.exists() && passphrase != null && isDatabaseValid(context, restoredStaged, passphrase)) {
+                            Log.i(TAG, "Reconciling RESTORE_VALIDATED state: installing staged replacement...")
+                            clearSidecars(dbFile)
+                            if (dbFile.exists()) {
+                                if (!dbFile.renameTo(bakFile)) {
+                                    throw DatabaseRecoveryRequiredException("Failed to rename live database to backup during RESTORE_VALIDATED reconciliation.")
+                                }
+                            }
+                            DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.BACKUP_CREATED)
+
+                            if (dbFile.exists() && !dbFile.delete()) {
+                                throw DatabaseRecoveryRequiredException("Failed to delete old live database during RESTORE_VALIDATED reconciliation.")
+                            }
+                            clearSidecars(dbFile)
+                            DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.LIVE_DATABASE_MOVED)
+
+                            if (!restoredStaged.renameTo(dbFile)) {
+                                throw DatabaseRecoveryRequiredException("Failed to rename staged restored file to live database during reconciliation.")
+                            }
+                            DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.RESTORED_DATABASE_INSTALLED)
+
+                            if (passphrase == null || !isDatabaseValid(context, dbFile, passphrase)) {
+                                throw DatabaseRecoveryRequiredException("Installed replacement failed validation during reconciliation.")
+                            }
+
+                            if (bakFile.exists() && !bakFile.delete()) {
+                                throw DatabaseRecoveryRequiredException("Failed to delete backup file after successful reconciliation cleanup.")
+                            }
+                            if (restoredStaged.exists() && !restoredStaged.delete()) {
+                                throw DatabaseRecoveryRequiredException("Failed to delete restored staged file after successful reconciliation cleanup.")
+                            }
+                            if (incomingStaged.exists() && !incomingStaged.delete()) {
+                                throw DatabaseRecoveryRequiredException("Failed to delete incoming staged file after successful reconciliation cleanup.")
+                            }
+                            DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
+                        } else if (dbFile.exists() && passphrase != null && isDatabaseValid(context, dbFile, passphrase)) {
+                            Log.w(TAG, "RESTORE_VALIDATED state with missing/invalid staged file but valid old live DB. Reverting to complete with old live DB.")
+                            if (bakFile.exists() && !bakFile.delete()) {
+                                throw DatabaseRecoveryRequiredException("Failed to delete backup file.")
+                            }
+                            if (restoredStaged.exists() && !restoredStaged.delete()) {
+                                throw DatabaseRecoveryRequiredException("Failed to delete restored staged file.")
+                            }
+                            DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
+                        } else {
+                            throw DatabaseRecoveryRequiredException("RESTORE_VALIDATED reconciliation failed: neither staged replacement nor old live DB is valid.")
                         }
-                        restoredStaged.delete()
-                        if (bakFile.exists()) bakFile.delete()
-                        DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
-                    } else if (bakFile.exists() && passphrase != null && isDatabaseValid(context, bakFile, passphrase)) {
-                        Log.i(TAG, "Restoring from backup during state reconciliation...")
-                        clearSidecars(dbFile)
-                        if (dbFile.exists()) dbFile.delete()
-                        if (!bakFile.renameTo(dbFile)) {
-                            throw DatabaseRecoveryRequiredException("Failed to restore from backup during reconciliation.")
-                        }
-                        bakFile.delete()
-                        DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
-                    } else {
-                        throw DatabaseRecoveryRequiredException("Incomplete restore state ($restoreState) cannot be reconciled; database candidates invalid or missing.")
                     }
+                    DatabaseBackupUtil.RestoreState.BACKUP_CREATED,
+                    DatabaseBackupUtil.RestoreState.LIVE_DATABASE_MOVED -> {
+                        if (restoredStaged.exists() && passphrase != null && isDatabaseValid(context, restoredStaged, passphrase)) {
+                            Log.i(TAG, "Reconciling $restoreState state: installing staged replacement...")
+                            clearSidecars(dbFile)
+                            if (dbFile.exists() && !dbFile.delete()) {
+                                throw DatabaseRecoveryRequiredException("Failed to delete old live database.")
+                            }
+                            if (!restoredStaged.renameTo(dbFile)) {
+                                throw DatabaseRecoveryRequiredException("Failed to rename staged file to live db.")
+                            }
+                            DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.RESTORED_DATABASE_INSTALLED)
+
+                            if (passphrase == null || !isDatabaseValid(context, dbFile, passphrase)) {
+                                throw DatabaseRecoveryRequiredException("Installed replacement failed validation.")
+                            }
+
+                            if (bakFile.exists() && !bakFile.delete()) {
+                                throw DatabaseRecoveryRequiredException("Failed to delete backup file.")
+                            }
+                            if (restoredStaged.exists() && !restoredStaged.delete()) {
+                                throw DatabaseRecoveryRequiredException("Failed to delete restored staged file.")
+                            }
+                            if (incomingStaged.exists() && !incomingStaged.delete()) {
+                                throw DatabaseRecoveryRequiredException("Failed to delete incoming staged file.")
+                            }
+                            DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
+                        } else if (bakFile.exists() && passphrase != null && isDatabaseValid(context, bakFile, passphrase)) {
+                            Log.i(TAG, "Reconciling $restoreState state: rolling back from backup...")
+                            clearSidecars(dbFile)
+                            if (dbFile.exists() && !dbFile.delete()) {
+                                throw DatabaseRecoveryRequiredException("Failed to delete invalid live db.")
+                            }
+                            if (!bakFile.renameTo(dbFile)) {
+                                throw DatabaseRecoveryRequiredException("Failed to restore from backup.")
+                            }
+                            if (bakFile.exists() && !bakFile.delete()) {
+                                throw DatabaseRecoveryRequiredException("Failed to delete backup file after rollback.")
+                            }
+                            DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
+                        } else {
+                            throw DatabaseRecoveryRequiredException("Inconsistent $restoreState state with no valid candidates.")
+                        }
+                    }
+                    DatabaseBackupUtil.RestoreState.RESTORED_DATABASE_INSTALLED -> {
+                        if (dbFile.exists() && passphrase != null && isDatabaseValid(context, dbFile, passphrase)) {
+                            Log.i(TAG, "Reconciling RESTORED_DATABASE_INSTALLED: validating installed replacement and retiring backup...")
+                            if (bakFile.exists()) {
+                                if (!bakFile.delete()) {
+                                    throw DatabaseRecoveryRequiredException("Failed to delete backup file after installed replacement validation.")
+                                }
+                            }
+                            if (restoredStaged.exists() && !restoredStaged.delete()) {
+                                throw DatabaseRecoveryRequiredException("Failed to delete restored staged file.")
+                            }
+                            if (incomingStaged.exists() && !incomingStaged.delete()) {
+                                throw DatabaseRecoveryRequiredException("Failed to delete incoming staged file.")
+                            }
+                            DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
+                        } else if (bakFile.exists() && passphrase != null && isDatabaseValid(context, bakFile, passphrase)) {
+                            Log.w(TAG, "RESTORED_DATABASE_INSTALLED has invalid live db; rolling back from backup...")
+                            clearSidecars(dbFile)
+                            if (dbFile.exists() && !dbFile.delete()) {
+                                throw DatabaseRecoveryRequiredException("Failed to delete invalid live db.")
+                            }
+                            if (!bakFile.renameTo(dbFile)) {
+                                throw DatabaseRecoveryRequiredException("Failed to restore from backup.")
+                            }
+                            if (bakFile.exists() && !bakFile.delete()) {
+                                throw DatabaseRecoveryRequiredException("Failed to delete backup file.")
+                            }
+                            DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
+                        } else {
+                            throw DatabaseRecoveryRequiredException("RESTORED_DATABASE_INSTALLED reconciliation failed: neither live db nor backup is valid.")
+                        }
+                    }
+                    else -> {}
                 }
 
                 // Check if multiple ambiguous candidate files exist
@@ -345,7 +443,9 @@ abstract class AppDatabase : RoomDatabase() {
                         if (!bakFile.renameTo(dbFile)) {
                             throw DatabaseRecoveryRequiredException("Failed to rename valid .bak backup to live database.")
                         }
-                        bakFile.delete()
+                        if (bakFile.exists() && !bakFile.delete()) {
+                            throw DatabaseRecoveryRequiredException("Failed to delete backup file after restore.")
+                        }
                         DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
                     } else if (restoredStaged.exists() && passphrase != null && isDatabaseValid(context, restoredStaged, passphrase)) {
                         Log.w(TAG, "Restoring live database from valid staged file...")
@@ -354,7 +454,9 @@ abstract class AppDatabase : RoomDatabase() {
                         if (!restoredStaged.renameTo(dbFile)) {
                             throw DatabaseRecoveryRequiredException("Failed to rename staged restored database to live database.")
                         }
-                        restoredStaged.delete()
+                        if (restoredStaged.exists() && !restoredStaged.delete()) {
+                            throw DatabaseRecoveryRequiredException("Failed to delete restored staged file after restore.")
+                        }
                         DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.COMPLETE)
                     } else {
                         // Live database is missing or invalid, and no valid backup/staged file exists.
