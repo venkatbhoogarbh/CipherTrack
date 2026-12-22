@@ -17,7 +17,7 @@
         android:label="CipherTrack"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:theme="@style/Theme.CipherT`rack">
+        android:theme="@style/Theme.CipherTrack">
 
         <activity
             android:name=".AppLockActivity"

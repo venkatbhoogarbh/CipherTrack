@@ -139,8 +139,12 @@ abstract class AppDatabase : RoomDatabase() {
                 throw DatabaseRecoveryRequiredException("Application is in recovery-required state due to an incomplete database operation.")
             }
 
-            // Handle missing live database when .bak or restore artifacts exist
-            if (!dbFile.exists()) {
+            // Handle missing or partial live database when .bak or restore artifacts exist
+            if (!dbFile.exists() || dbFile.length() == 0L) {
+                if (dbFile.exists() && dbFile.length() == 0L) {
+                    Log.w(TAG, "Live database file is empty (0 bytes). Removing empty file for recovery...")
+                    dbFile.delete()
+                }
                 if (bakFile.exists()) {
                     Log.w(TAG, "Live database missing but .bak backup found! Restoring from .bak...")
                     try {
@@ -181,7 +185,6 @@ abstract class AppDatabase : RoomDatabase() {
                 val builder = Room.databaseBuilder(context, AppDatabase::class.java, "CipherTrack_db")
                     .allowMainThreadQueries()
                     .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
-                    .fallbackToDestructiveMigration()
 
                 // Mandatory SQLCipher SupportFactory configuration (Fail-Closed)
                 val supportFactoryClass = Class.forName("net.sqlcipher.database.SupportFactory")

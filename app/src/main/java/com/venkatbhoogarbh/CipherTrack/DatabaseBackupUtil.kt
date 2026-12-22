@@ -15,8 +15,8 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
 /**
- * Utility for performing portable database backups with crash-safe state machine,
- * staged restoration, SQLite integrity checks, Room schema validation, and atomic rename.
+ * Utility for performing portable database backups with crash-safe durable state machine,
+ * staged restoration, SQLite integrity checks, Room schema validation (with SQLCipher support), and atomic rename.
  */
 object DatabaseBackupUtil {
     private const val TAG = "DatabaseBackupUtil"
@@ -44,13 +44,17 @@ object DatabaseBackupUtil {
         return try {
             RestoreState.valueOf(name)
         } catch (_: Exception) {
-            RestoreState.NONE
+            // Corrupted or unreadable state must result in explicit recovery-required behavior
+            RestoreState.RECOVERY_REQUIRED
         }
     }
 
     fun setRestoreState(context: Context, state: RestoreState) {
         val prefs = context.getSharedPreferences("cipher_track_restore_state", Context.MODE_PRIVATE)
-        prefs.edit().putString(PREF_RESTORE_STATE, state.name).commit()
+        val success = prefs.edit().putString(PREF_RESTORE_STATE, state.name).commit()
+        if (!success) {
+            throw IOException("Failed to durably persist restore state: ${state.name}")
+        }
     }
 
     /**
@@ -112,7 +116,7 @@ object DatabaseBackupUtil {
 
     /**
      * Imports a portable backup file with crash-safe durable state machine, staging,
-     * integrity check, Room schema validation, and atomic rename.
+     * integrity check, SQLCipher-backed Room schema validation, and atomic rename.
      */
     suspend fun importDatabase(
         context: Context,
@@ -123,7 +127,13 @@ object DatabaseBackupUtil {
         val dbDir = dbFile.parentFile ?: context.filesDir
         dbDir.mkdirs()
 
-        setRestoreState(context, RestoreState.NONE)
+        val currentState = getRestoreState(context)
+        if (currentState != RestoreState.NONE && currentState != RestoreState.COMPLETE && currentState != RestoreState.RECOVERY_REQUIRED) {
+            throw IOException("Cannot start new import: Previous restore operation is incomplete (state: $currentState). Recovery required.")
+        }
+        if (currentState == RestoreState.RECOVERY_REQUIRED) {
+            throw IOException("Cannot start new import: System is in RECOVERY_REQUIRED state.")
+        }
 
         val inputStream = context.contentResolver.openInputStream(sourceUri)
             ?: throw IOException("Cannot open backup file.")
@@ -196,12 +206,26 @@ object DatabaseBackupUtil {
             validationDb.close()
         }
 
-        // Room Schema Compatibility Validation
-        val tempRoomDb = Room.databaseBuilder(context, AppDatabase::class.java, tempRestoredFile.absolutePath)
+        // Room Schema Compatibility Validation with SQLCipher SupportFactory
+        val tempRoomBuilder = Room.databaseBuilder(context, AppDatabase::class.java, tempRestoredFile.absolutePath)
             .allowMainThreadQueries()
             .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
-            .build()
 
+        try {
+            val supportFactoryClass = Class.forName("net.sqlcipher.database.SupportFactory")
+            val constructor = supportFactoryClass.getConstructor(ByteArray::class.java)
+            val factory = constructor.newInstance(hardwareKey)
+            val openHelperFactoryMethod = tempRoomBuilder.javaClass.getDeclaredMethod(
+                "openHelperFactory",
+                androidx.sqlite.db.SupportSQLiteOpenHelper.Factory::class.java
+            )
+            openHelperFactoryMethod.invoke(tempRoomBuilder, factory)
+        } catch (e: Exception) {
+            setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+            throw IOException("Failed to configure SQLCipher for temporary Room validation: ${e.message}", e)
+        }
+
+        val tempRoomDb = tempRoomBuilder.build()
         try {
             tempRoomDb.openHelper.writableDatabase
         } catch (e: Exception) {
@@ -218,7 +242,9 @@ object DatabaseBackupUtil {
 
         val backupLiveFile = File(dbFile.absolutePath + ".bak")
         if (dbFile.exists()) {
-            dbFile.copyTo(backupLiveFile, overwrite = true)
+            if (!dbFile.renameTo(backupLiveFile)) {
+                dbFile.copyTo(backupLiveFile, overwrite = true)
+            }
         }
         setRestoreState(context, RestoreState.BACKUP_CREATED)
 
@@ -231,7 +257,6 @@ object DatabaseBackupUtil {
 
             // Atomic rename on the exact same filesystem directory
             if (!tempRestoredFile.renameTo(dbFile)) {
-                // If renameTo fails across virtual filesystems, fail safely without corruption
                 throw IOException("Atomic rename failed; staging and destination must reside on the same filesystem.")
             }
 
@@ -245,7 +270,9 @@ object DatabaseBackupUtil {
             if (backupLiveFile.exists()) {
                 try {
                     if (dbFile.exists()) dbFile.delete()
-                    backupLiveFile.copyTo(dbFile, overwrite = true)
+                    if (!backupLiveFile.renameTo(dbFile)) {
+                        backupLiveFile.copyTo(dbFile, overwrite = true)
+                    }
                     backupLiveFile.delete()
                     Log.i(TAG, "Successfully rolled back to original database.")
                 } catch (rollbackEx: Exception) {

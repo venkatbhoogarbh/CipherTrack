@@ -5,7 +5,10 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
+import java.io.File
+import java.io.IOException
 import java.security.KeyStore
+import java.security.SecureRandom
 import javax.crypto.KeyGenerator
 
 object DatabaseKeyManager {
@@ -18,8 +21,7 @@ object DatabaseKeyManager {
     private const val KEY_DB_PASSPHRASE = "encrypted_db_passphrase"
 
     /**
-     * Initializes the hardware-backed encryption key if it doesn't already exist.
-     * This should be called once during app initialization.
+     * Initializes the hardware-backed encryption key if it doesn't already exist and it is positively first install.
      */
     @Synchronized
     fun initializeKey(context: Context) {
@@ -27,24 +29,35 @@ object DatabaseKeyManager {
             val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER)
             keyStore.load(null)
 
-            // Check if key already exists
             if (keyStore.containsAlias(KEY_ALIAS)) {
                 return
             }
 
-            generateHardwareBackedKey()
+            val dbFile = context.getDatabasePath("CipherTrack_db")
+            val bakFile = File(dbFile.absolutePath + ".bak")
+            val newPrefs = context.getSharedPreferences(NEW_PREFS_NAME, Context.MODE_PRIVATE)
+            val legacyPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+            val restoreState = DatabaseBackupUtil.getRestoreState(context)
+
+            val isFirstInstall = !dbFile.exists() &&
+                                 !bakFile.exists() &&
+                                 restoreState == DatabaseBackupUtil.RestoreState.NONE &&
+                                 !newPrefs.contains(KEY_DB_PASSPHRASE) &&
+                                 !legacyPrefs.contains(KEY_DB_PASSPHRASE) &&
+                                 !SecureStorage.isOnboardingComplete()
+
+            if (isFirstInstall) {
+                generateHardwareBackedKey()
+            } else {
+                Log.e(TAG, "Cannot generate new Keystore key; existing installation artifacts or keys detected.")
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize key: ${e.message}", e)
             throw e
         }
     }
 
-    /**
-     * Generates a hardware-backed 256-bit AES key using AndroidKeyStore.
-     * Includes fallback logic for devices without StrongBox.
-     */
     private fun generateHardwareBackedKey() {
-        // 1. Try StrongBox-backed key (Highest Security)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
                 generateKeyInternal(useStrongBox = true)
@@ -54,7 +67,6 @@ object DatabaseKeyManager {
             }
         }
 
-        // 2. Try TEE-backed hardware key (Standard Hardware Security)
         try {
             generateKeyInternal(useStrongBox = false)
         } catch (e: Exception) {
@@ -84,32 +96,49 @@ object DatabaseKeyManager {
     }
 
     /**
-     * Safely retrieves the database encryption key by decrypting a locally stored passphrase
-     * using the hardware-backed AndroidKeyStore key. Performs safe, idempotent migration
-     * from the legacy namespace (`cipher_track_secure_prefs`) to the dedicated namespace (`cipher_track_db_keys`).
-     *
-     * @return The 32-byte database passphrase, or null if initialization fails.
+     * Safely retrieves the database encryption key with strict first-install verification
+     * and fail-closed protection against key/passphrase regeneration when data exists.
      */
+    @Synchronized
     fun getKeyAsPassphrase(context: Context): ByteArray? {
+        val dbFile = context.getDatabasePath("CipherTrack_db")
+        val bakFile = File(dbFile.absolutePath + ".bak")
+        val newPrefs = context.getSharedPreferences(NEW_PREFS_NAME, Context.MODE_PRIVATE)
+        val legacyPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+        val restoreState = DatabaseBackupUtil.getRestoreState(context)
+
+        val isFirstInstall = !dbFile.exists() &&
+                             !bakFile.exists() &&
+                             restoreState == DatabaseBackupUtil.RestoreState.NONE &&
+                             !newPrefs.contains(KEY_DB_PASSPHRASE) &&
+                             !legacyPrefs.contains(KEY_DB_PASSPHRASE) &&
+                             !SecureStorage.isOnboardingComplete()
+
         return try {
             val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER)
             keyStore.load(null)
 
-            if (!keyStore.containsAlias(KEY_ALIAS)) {
-                Log.w(TAG, "Master key not found in AndroidKeyStore")
-                return null
+            val hasKeyAlias = keyStore.containsAlias(KEY_ALIAS)
+            if (!hasKeyAlias) {
+                if (isFirstInstall) {
+                    generateHardwareBackedKey()
+                } else {
+                    Log.e(TAG, "Critical: Keystore key alias '$KEY_ALIAS' is missing for an existing installation!")
+                    throw DatabaseRecoveryRequiredException("Encryption key missing for existing database. Recovery required.")
+                }
             }
 
             val secretKeyEntry = keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry
-            val secretKey = secretKeyEntry?.secretKey
-
-            if (secretKey == null) {
-                Log.e(TAG, "Failed to retrieve master secret key entry")
-                return null
+            val secretKey = secretKeyEntry?.secretKey ?: if (isFirstInstall) {
+                generateHardwareBackedKey()
+                (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+            } else {
+                throw DatabaseRecoveryRequiredException("Master secret key entry missing for existing installation.")
             }
 
-            val newPrefs = context.getSharedPreferences(NEW_PREFS_NAME, Context.MODE_PRIVATE)
-            val legacyPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+            if (secretKey == null) {
+                throw DatabaseRecoveryRequiredException("Failed to retrieve master secret key entry.")
+            }
 
             var encryptedKeyData = newPrefs.getString(KEY_DB_PASSPHRASE, null)
 
@@ -117,66 +146,65 @@ object DatabaseKeyManager {
             if (encryptedKeyData == null && legacyPrefs.contains(KEY_DB_PASSPHRASE)) {
                 val legacyData = legacyPrefs.getString(KEY_DB_PASSPHRASE, null)
                 if (legacyData != null) {
-                    // Write to new dedicated preferences file synchronously
-                    newPrefs.edit().putString(KEY_DB_PASSPHRASE, legacyData).commit()
-
-                    // Verify write success
+                    if (!newPrefs.edit().putString(KEY_DB_PASSPHRASE, legacyData).commit()) {
+                        throw IOException("Failed to commit migrated passphrase to new preferences.")
+                    }
                     if (newPrefs.getString(KEY_DB_PASSPHRASE, null) == legacyData) {
-                        // Clear legacy entry only after successful copy & verification
-                        legacyPrefs.edit().remove(KEY_DB_PASSPHRASE).commit()
+                        if (!legacyPrefs.edit().remove(KEY_DB_PASSPHRASE).commit()) {
+                            Log.w(TAG, "Failed to clear legacy passphrase entry; maintaining redundancy.")
+                        }
                         encryptedKeyData = legacyData
                         Log.i(TAG, "Successfully migrated database passphrase to dedicated namespace ($NEW_PREFS_NAME).")
                     } else {
-                        Log.w(TAG, "Migration write verification failed; keeping legacy entry as fallback.")
                         encryptedKeyData = legacyData
                     }
                 }
             }
 
             if (encryptedKeyData == null) {
-                // 1. Generate a strong, random 256-bit (32 bytes) passphrase for SQLCipher
-                val randomPassphrase = ByteArray(32).apply { java.security.SecureRandom().nextBytes(this) }
+                if (isFirstInstall) {
+                    val randomPassphrase = ByteArray(32).apply { SecureRandom().nextBytes(this) }
 
-                // 2. Encrypt the random passphrase using the Android KeyStore master key
-                val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, secretKey)
-                val encryptedBytes = cipher.doFinal(randomPassphrase)
-                val iv = cipher.iv
+                    val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+                    cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, secretKey)
+                    val encryptedBytes = cipher.doFinal(randomPassphrase)
+                    val iv = cipher.iv
 
-                // 3. Stringify the IV and Encrypted payload to safely store them together
-                val ivString = android.util.Base64.encodeToString(iv, android.util.Base64.DEFAULT)
-                val encryptedString = android.util.Base64.encodeToString(encryptedBytes, android.util.Base64.DEFAULT)
+                    val ivString = android.util.Base64.encodeToString(iv, android.util.Base64.DEFAULT)
+                    val encryptedString = android.util.Base64.encodeToString(encryptedBytes, android.util.Base64.DEFAULT)
 
-                newPrefs.edit()
-                    .putString(KEY_DB_PASSPHRASE, "$ivString:$encryptedString")
-                    .apply()
+                    if (!newPrefs.edit().putString(KEY_DB_PASSPHRASE, "$ivString:$encryptedString").commit()) {
+                        throw IOException("Failed to commit new database passphrase.")
+                    }
 
-                randomPassphrase
+                    randomPassphrase
+                } else {
+                    throw DatabaseRecoveryRequiredException("Encrypted database passphrase record missing for existing installation.")
+                }
             } else {
-                // 4. Split and decode the stored IV and encrypted ciphertext
                 val parts = encryptedKeyData.split(":")
+                if (parts.size != 2) {
+                    throw DatabaseRecoveryRequiredException("Corrupted encrypted database passphrase record format.")
+                }
                 val iv = android.util.Base64.decode(parts[0], android.util.Base64.DEFAULT)
                 val encryptedBytes = android.util.Base64.decode(parts[1], android.util.Base64.DEFAULT)
 
-                // 5. Decrypt the database passphrase using the hardware key
                 val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
                 val spec = javax.crypto.spec.GCMParameterSpec(128, iv)
                 cipher.init(javax.crypto.Cipher.DECRYPT_MODE, secretKey, spec)
 
-                val decryptedPassphrase = cipher.doFinal(encryptedBytes)
-                decryptedPassphrase
+                cipher.doFinal(encryptedBytes)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to retrieve or decrypt database passphrase: ${e.message}", e)
-            null
+            if (e is DatabaseRecoveryRequiredException) throw e
+            if (!isFirstInstall) {
+                throw DatabaseRecoveryRequiredException("Key derivation/decryption failed for existing installation: ${e.message}", e)
+            }
+            throw e
         }
     }
 
-    /**
-     * Checks if the hardware-backed key exists in AndroidKeyStore.
-     *
-     * @return true if key exists, false otherwise
-     */
     fun keyExists(): Boolean {
         return try {
             val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER)
@@ -188,9 +216,6 @@ object DatabaseKeyManager {
         }
     }
 
-    /**
-     * Deletes the hardware-backed key from AndroidKeyStore and the encrypted passphrase from SharedPreferences.
-     */
     @Synchronized
     fun deleteKey(context: Context) {
         try {
@@ -211,11 +236,6 @@ object DatabaseKeyManager {
         }
     }
 
-    /**
-     * Gets detailed information about the hardware-backed key.
-     *
-     * @return A string with key information for debugging
-     */
     fun getKeyInfo(): String {
         return try {
             val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER)
