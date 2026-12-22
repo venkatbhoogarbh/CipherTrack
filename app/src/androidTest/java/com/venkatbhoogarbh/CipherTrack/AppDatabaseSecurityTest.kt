@@ -242,4 +242,88 @@ class AppDatabaseSecurityTest {
             DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.NONE)
         }
     }
+
+    @Test
+    fun testMissingLiveDatabaseWithExistingInstallationThrowsRecoveryRequired() {
+        val db = AppDatabase.getInstance(context)
+        assertNotNull(db)
+        AppDatabase.closeDatabase()
+
+        val dbFile = context.getDatabasePath("CipherTrack_db")
+        assertTrue(dbFile.exists())
+        dbFile.delete() // Remove live database
+
+        assertTrue(!dbFile.exists())
+
+        try {
+            AppDatabase.getInstance(context)
+            fail("Expected DatabaseRecoveryRequiredException when live database is missing for an existing installation with no backup/staged file")
+        } catch (e: DatabaseRecoveryRequiredException) {
+            assertNotNull(e.message)
+            assertTrue(!dbFile.exists()) // Ensure no empty database was created!
+        }
+    }
+
+    @Test
+    fun testGenuineIncompatibleRoomSchemaRejected() {
+        val db = AppDatabase.getInstance(context)
+        assertNotNull(db)
+        AppDatabase.closeDatabase()
+
+        val passphrase = DatabaseKeyManager.getKeyAsPassphrase(context)
+        assertNotNull(passphrase)
+
+        net.sqlcipher.database.SQLiteDatabase.loadLibs(context)
+        val incompatibleFile = File(context.cacheDir, "incompatible.db")
+        if (incompatibleFile.exists()) incompatibleFile.delete()
+
+        val sqlite = net.sqlcipher.database.SQLiteDatabase.openOrCreateDatabase(incompatibleFile.absolutePath, passphrase, null)
+        sqlite.execSQL("CREATE TABLE wrong_table (id INTEGER PRIMARY KEY);")
+        sqlite.close()
+
+        val isValid = AppDatabase.isDatabaseValid(context, incompatibleFile, passphrase!!)
+        assertTrue(!isValid)
+
+        incompatibleFile.delete()
+        passphrase.fill(0)
+    }
+
+    @Test
+    fun testInterruptedRestoreStateReconciliation() {
+        val db = AppDatabase.getInstance(context)
+        assertNotNull(db)
+        AppDatabase.closeDatabase()
+
+        val dbFile = context.getDatabasePath("CipherTrack_db")
+        val bakFile = File(dbFile.absolutePath + ".bak")
+        dbFile.copyTo(bakFile, overwrite = true)
+        dbFile.delete()
+
+        DatabaseBackupUtil.setRestoreState(context, DatabaseBackupUtil.RestoreState.RESTORE_VALIDATED)
+
+        val recoveredDb = AppDatabase.getInstance(context)
+        assertNotNull(recoveredDb)
+        assertTrue(recoveredDb.isOpen)
+    }
+
+    @Test
+    fun testBackupPreservedOnUnsafeRecoveryFailure() {
+        val db = AppDatabase.getInstance(context)
+        assertNotNull(db)
+        AppDatabase.closeDatabase()
+
+        val dbFile = context.getDatabasePath("CipherTrack_db")
+        val bakFile = File(dbFile.absolutePath + ".bak")
+        dbFile.copyTo(bakFile, overwrite = true)
+        dbFile.delete()
+
+        bakFile.writeBytes(ByteArray(100) { 0xFF.toByte() })
+
+        try {
+            AppDatabase.getInstance(context)
+            fail("Expected DatabaseRecoveryRequiredException")
+        } catch (e: DatabaseRecoveryRequiredException) {
+            assertTrue(bakFile.exists())
+        }
+    }
 }

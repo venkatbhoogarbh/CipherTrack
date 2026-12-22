@@ -156,7 +156,7 @@ object DatabaseKeyManager {
 
             var encryptedKeyData = newPrefs.getString(KEY_DB_PASSPHRASE, null)
 
-            // Crash-safe, idempotent migration from legacy shared preferences namespace with decryption verification
+            // Crash-safe, idempotent migration from legacy shared preferences namespace with decryption verification and plaintext clearance
             if (encryptedKeyData == null && legacyPrefs.contains(KEY_DB_PASSPHRASE)) {
                 val legacyData = legacyPrefs.getString(KEY_DB_PASSPHRASE, null)
                 if (legacyData != null) {
@@ -168,7 +168,12 @@ object DatabaseKeyManager {
                             val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
                             val spec = javax.crypto.spec.GCMParameterSpec(128, iv)
                             cipher.init(javax.crypto.Cipher.DECRYPT_MODE, secretKey, spec)
-                            cipher.doFinal(encryptedBytes) // Test decryption
+                            val decryptedLegacy = cipher.doFinal(encryptedBytes)
+                            try {
+                                // Test decryption successful
+                            } finally {
+                                decryptedLegacy.fill(0)
+                            }
 
                             if (!newPrefs.edit().putString(KEY_DB_PASSPHRASE, legacyData).commit()) {
                                 throw IOException("Failed to commit migrated passphrase to new preferences.")
