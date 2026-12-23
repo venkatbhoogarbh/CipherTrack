@@ -1,6 +1,7 @@
 package com.venkatbhoogarbh.CipherTrack
 
 import android.content.Context
+import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import junit.framework.TestCase.assertNotNull
@@ -390,26 +391,38 @@ class AppDatabaseSecurityTest {
         AppDatabase.closeDatabase()
 
         val dbFile = context.getDatabasePath("CipherTrack_db")
-        val passphrase = requireNotNull(
+        val passphrase1 = requireNotNull(
             DatabaseKeyManager.getKeyAsPassphrase(context)
         ) {
             "Database encryption passphrase unavailable in test."
         }
 
         // Verify checkpointing executes successfully and incorporates WAL data
-        DatabaseBackupUtil.checkpointDatabase(context, dbFile, passphrase!!)
+        DatabaseBackupUtil.checkpointDatabase(context, dbFile, passphrase1)
+        passphrase1.fill(0)
 
         val bakFile = File(dbFile.absolutePath + ".bak")
         dbFile.copyTo(bakFile, overwrite = true)
         assertTrue(bakFile.exists())
-        assertTrue(AppDatabase.isDatabaseValid(context, bakFile, passphrase))
 
-        val testRoom = AppDatabase.buildConfiguredRoomDatabase(context, bakFile.absolutePath, passphrase).build()
+        val passphrase2 = requireNotNull(
+            DatabaseKeyManager.getKeyAsPassphrase(context)
+        ) {
+            "Database encryption passphrase unavailable in test."
+        }
+        assertTrue(AppDatabase.isDatabaseValid(context, bakFile, passphrase2))
+        passphrase2.fill(0)
+
+        val passphrase3 = requireNotNull(
+            DatabaseKeyManager.getKeyAsPassphrase(context)
+        ) {
+            "Database encryption passphrase unavailable in test."
+        }
+        val testRoom = AppDatabase.buildConfiguredRoomDatabase(context, bakFile.absolutePath, passphrase3).build()
         val txs = testRoom.transactionDao().getAllOnce()
         testRoom.close()
+        passphrase3.fill(0)
         assertTrue(txs.any { it.title == "WalPendingRecord" })
-
-        passphrase.fill(0)
     }
 
     @Test
@@ -473,5 +486,152 @@ class AppDatabaseSecurityTest {
         assertTrue(txs.any { it.title == "RealFilesystemStateRecord" })
 
         passphrase.fill(0)
+    }
+
+    @Test
+    fun testF02ImportWithCorrectPasswordSucceeds() {
+        kotlinx.coroutines.runBlocking {
+            val db = AppDatabase.getInstance(context)
+            db.transactionDao().insert(Transaction(date = "2023-06-01", title = "CorrectPasswordRecord", description = "CPR", amount = 123.0, type = "INCOME"))
+            AppDatabase.closeDatabase()
+
+            val backupFile = File(context.cacheDir, "correct_pw_backup.enc")
+            if (backupFile.exists()) backupFile.delete()
+            val uri = Uri.fromFile(backupFile)
+
+            DatabaseBackupUtil.exportDatabase(context, "Password123!", uri)
+            assertTrue(backupFile.exists())
+
+            context.getDatabasePath("CipherTrack_db").delete()
+
+            DatabaseBackupUtil.importDatabase(context, "Password123!", uri)
+
+            val restoredDb = AppDatabase.getInstance(context)
+            assertNotNull(restoredDb)
+            val txs = restoredDb.transactionDao().getAllOnce()
+            assertTrue(txs.any { it.title == "CorrectPasswordRecord" })
+            backupFile.delete()
+        }
+    }
+
+    @Test
+    fun testF02ImportWithIncorrectPasswordFailsSafelyAndPreservesLiveDb() {
+        kotlinx.coroutines.runBlocking {
+            val db = AppDatabase.getInstance(context)
+            db.transactionDao().insert(Transaction(date = "2023-06-02", title = "LiveDatabasePreservedRecord", description = "LDPR", amount = 456.0, type = "EXPENSE"))
+            AppDatabase.closeDatabase()
+
+            val backupFile = File(context.cacheDir, "wrong_pw_backup.enc")
+            if (backupFile.exists()) backupFile.delete()
+            val uri = Uri.fromFile(backupFile)
+            DatabaseBackupUtil.exportDatabase(context, "Password123!", uri)
+
+            val keyBefore = DatabaseKeyManager.getKeyAsPassphrase(context)
+
+            try {
+                DatabaseBackupUtil.importDatabase(context, "WrongPassword999!", uri)
+                fail("Expected exception for incorrect backup password")
+            } catch (e: Exception) {
+                assertNotNull(e.message)
+            }
+
+            val state = DatabaseBackupUtil.getRestoreState(context)
+            assertTrue(state != DatabaseBackupUtil.RestoreState.RECOVERY_REQUIRED)
+
+            val liveDb = AppDatabase.getInstance(context)
+            assertNotNull(liveDb)
+            val txs = liveDb.transactionDao().getAllOnce()
+            assertTrue(txs.any { it.title == "LiveDatabasePreservedRecord" })
+
+            val keyAfter = DatabaseKeyManager.getKeyAsPassphrase(context)
+            assertNotNull(keyAfter)
+            keyBefore?.fill(0)
+            keyAfter?.fill(0)
+            backupFile.delete()
+        }
+    }
+
+    @Test
+    fun testF02WrongPasswordFollowedByCorrectPasswordSucceeds() {
+        kotlinx.coroutines.runBlocking {
+            val db = AppDatabase.getInstance(context)
+            db.transactionDao().insert(Transaction(date = "2023-06-03", title = "RetryTestRecord", description = "RTR", amount = 789.0, type = "INCOME"))
+            AppDatabase.closeDatabase()
+
+            val backupFile = File(context.cacheDir, "retry_backup.enc")
+            if (backupFile.exists()) backupFile.delete()
+            val uri = Uri.fromFile(backupFile)
+            DatabaseBackupUtil.exportDatabase(context, "Password123!", uri)
+
+            try {
+                DatabaseBackupUtil.importDatabase(context, "WrongPassword999!", uri)
+                fail("Expected failure with wrong password")
+            } catch (_: Exception) {}
+
+            assertTrue(DatabaseBackupUtil.getRestoreState(context) != DatabaseBackupUtil.RestoreState.RECOVERY_REQUIRED)
+
+            context.getDatabasePath("CipherTrack_db").delete()
+            DatabaseBackupUtil.importDatabase(context, "Password123!", uri)
+
+            val recovered = AppDatabase.getInstance(context)
+            assertNotNull(recovered)
+            val txs = recovered.transactionDao().getAllOnce()
+            assertTrue(txs.any { it.title == "RetryTestRecord" })
+            backupFile.delete()
+        }
+    }
+
+    @Test
+    fun testF02CorruptedOrIncompleteExternalBackupRejected() {
+        kotlinx.coroutines.runBlocking {
+            val db = AppDatabase.getInstance(context)
+            db.transactionDao().insert(Transaction(date = "2023-06-04", title = "CorruptTestRecord", description = "CTR", amount = 111.0, type = "EXPENSE"))
+            AppDatabase.closeDatabase()
+
+            val corruptFile = File(context.cacheDir, "corrupt_backup.enc")
+            corruptFile.writeBytes(ByteArray(32) { 0xFF.toByte() })
+            val uri = Uri.fromFile(corruptFile)
+
+            try {
+                DatabaseBackupUtil.importDatabase(context, "Password123!", uri)
+                fail("Expected exception for corrupted backup")
+            } catch (e: Exception) {
+                assertNotNull(e.message)
+            }
+
+            assertTrue(DatabaseBackupUtil.getRestoreState(context) != DatabaseBackupUtil.RestoreState.RECOVERY_REQUIRED)
+
+            val liveDb = AppDatabase.getInstance(context)
+            assertNotNull(liveDb)
+            val txs = liveDb.transactionDao().getAllOnce()
+            assertTrue(txs.any { it.title == "CorruptTestRecord" })
+            corruptFile.delete()
+        }
+    }
+
+    @Test
+    fun testF02ApplicationRestartAfterWrongPasswordSucceeds() {
+        kotlinx.coroutines.runBlocking {
+            val db = AppDatabase.getInstance(context)
+            db.transactionDao().insert(Transaction(date = "2023-06-05", title = "RestartRecord", description = "RR", amount = 222.0, type = "INCOME"))
+            AppDatabase.closeDatabase()
+
+            val backupFile = File(context.cacheDir, "restart_backup.enc")
+            val uri = Uri.fromFile(backupFile)
+            DatabaseBackupUtil.exportDatabase(context, "Password123!", uri)
+
+            try {
+                DatabaseBackupUtil.importDatabase(context, "WrongPassword999!", uri)
+            } catch (_: Exception) {}
+
+            AppDatabase.closeDatabase()
+
+            val restartedDb = AppDatabase.getInstance(context)
+            assertNotNull(restartedDb)
+            assertTrue(restartedDb.isOpen)
+            val txs = restartedDb.transactionDao().getAllOnce()
+            assertTrue(txs.any { it.title == "RestartRecord" })
+            backupFile.delete()
+        }
     }
 }

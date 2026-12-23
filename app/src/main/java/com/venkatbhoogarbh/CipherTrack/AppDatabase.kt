@@ -107,7 +107,7 @@ abstract class AppDatabase : RoomDatabase() {
             val builder = Room.databaseBuilder(context, AppDatabase::class.java, dbPath)
                 .allowMainThreadQueries()
                 .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
-            val factory = SupportFactory(passphrase)
+            val factory = SupportFactory(passphrase.clone())
             builder.openHelperFactory(factory)
             return builder
         }
@@ -125,6 +125,7 @@ abstract class AppDatabase : RoomDatabase() {
 
             val tempDir = context.cacheDir
             val tempFile = File(tempDir, "validate_candidate_${System.currentTimeMillis()}_${java.util.UUID.randomUUID()}.db")
+            clearSidecars(tempFile)
             var isValid = false
             try {
                 file.copyTo(tempFile, overwrite = true)
@@ -138,7 +139,7 @@ abstract class AppDatabase : RoomDatabase() {
                 // 1. Check SQLCipher decryption & integrity_check
                 val sqliteDb = try {
                     SQLiteDatabase.openDatabase(
-                        tempFile.absolutePath, passphrase, null, SQLiteDatabase.OPEN_READONLY, null, null
+                        tempFile.absolutePath, passphrase.clone(), null, SQLiteDatabase.OPEN_READONLY, null, null
                     )
                 } catch (e: Exception) {
                     Log.e(TAG, "SQLCipher validation failed to open ${file.name}: ${e.message}")

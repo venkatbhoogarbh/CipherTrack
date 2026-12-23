@@ -159,11 +159,14 @@ object DatabaseBackupUtil {
                     db.close()
                 }
 
-                context.contentResolver.openOutputStream(destinationUri)?.use { out ->
+                val outputStream = context.contentResolver.openOutputStream(destinationUri)
+                    ?: destinationUri.path?.let { FileOutputStream(File(it)) }
+                    ?: throw IOException("Failed to open destination URI for writing.")
+                outputStream.use { out ->
                     out.write(salt)
                     tempBackupFile.inputStream().use { it.copyTo(out) }
                     out.flush()
-                } ?: throw IOException("Failed to open destination URI for writing.")
+                }
 
                 tempBackupFile.delete()
             } finally {
@@ -188,16 +191,19 @@ object DatabaseBackupUtil {
             val dbDir = dbFile.parentFile ?: context.filesDir
             dbDir.mkdirs()
 
-            val currentState = getRestoreState(context)
-            if (currentState != RestoreState.NONE && currentState != RestoreState.COMPLETE && currentState != RestoreState.RECOVERY_REQUIRED) {
-                throw IOException("Cannot start new import: Previous restore operation is incomplete (state: $currentState). Recovery required.")
+            val initialState = getRestoreState(context)
+            if (initialState != RestoreState.NONE && initialState != RestoreState.COMPLETE && initialState != RestoreState.RECOVERY_REQUIRED) {
+                throw IOException("Cannot start new import: Previous restore operation is incomplete (state: $initialState). Recovery required.")
             }
-            if (currentState == RestoreState.RECOVERY_REQUIRED) {
+            if (initialState == RestoreState.RECOVERY_REQUIRED) {
                 throw IOException("Cannot start new import: System is in RECOVERY_REQUIRED state.")
             }
 
             val hardwareKey = DatabaseKeyManager.getKeyAsPassphrase(context)
                 ?: throw IOException("This device's hardware key unavailable.")
+
+            val tempIncomingFile = File(dbDir, "incoming_portable_staged.db")
+            val tempRestoredFile = File(dbDir, "final_restored_staged.db")
 
             try {
                 // Checkpoint live database WAL before backup creation / move. Throws on failure, aborting before any sidecar deletion or rename.
@@ -206,6 +212,7 @@ object DatabaseBackupUtil {
                 }
 
                 val inputStream = context.contentResolver.openInputStream(sourceUri)
+                    ?: sourceUri.path?.let { File(it).takeIf { f -> f.exists() }?.inputStream() }
                     ?: throw IOException("Cannot open backup file.")
 
                 val salt = ByteArray(SALT_LEN)
@@ -216,14 +223,15 @@ object DatabaseBackupUtil {
 
                 val userKey = deriveKey(password, salt)
 
-                val tempIncomingFile = File(dbDir, "incoming_portable_staged.db")
+                if (tempIncomingFile.exists()) tempIncomingFile.delete()
                 FileOutputStream(tempIncomingFile).use { inputStream.copyTo(it) }
                 inputStream.close()
 
-                val tempRestoredFile = File(dbDir, "final_restored_staged.db")
                 if (tempRestoredFile.exists()) tempRestoredFile.delete()
-
-                setRestoreState(context, RestoreState.STAGED)
+                AppDatabase.clearSidecars(tempRestoredFile)
+                try {
+                    tempRestoredFile.createNewFile()
+                } catch (_: Exception) {}
 
                 SQLiteDatabase.loadLibs(context)
 
@@ -234,7 +242,7 @@ object DatabaseBackupUtil {
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to decrypt backup: ${e.message}")
                     tempIncomingFile.delete()
-                    setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                    tempRestoredFile.delete()
                     throw IOException("Wrong password or corrupted backup file.")
                 }
 
@@ -249,7 +257,7 @@ object DatabaseBackupUtil {
                 }
 
                 if (!tempRestoredFile.exists() || tempRestoredFile.length() == 0L) {
-                    setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                    tempRestoredFile.delete()
                     throw IOException("Restored database file is missing or empty.")
                 }
 
@@ -259,7 +267,7 @@ object DatabaseBackupUtil {
                         tempRestoredFile.absolutePath, hardwareKey, null, SQLiteDatabase.OPEN_READONLY, null, null
                     )
                 } catch (e: Exception) {
-                    setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                    tempRestoredFile.delete()
                     throw IOException("Restored database failed to open for integrity verification: ${e.message}", e)
                 }
 
@@ -268,11 +276,11 @@ object DatabaseBackupUtil {
                         if (cursor.moveToFirst()) {
                             val result = cursor.getString(0)
                             if (result != "ok") {
-                                setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                                tempRestoredFile.delete()
                                 throw IOException("Restored database integrity check failed: $result")
                             }
                         } else {
-                            setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                            tempRestoredFile.delete()
                             throw IOException("Restored database integrity check returned empty result.")
                         }
                     }
@@ -286,7 +294,7 @@ object DatabaseBackupUtil {
                 try {
                     tempRoomDb.openHelper.readableDatabase
                 } catch (e: Exception) {
-                    setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
+                    tempRestoredFile.delete()
                     throw IOException("Restored database failed Room schema compatibility check: ${e.message}", e)
                 } finally {
                     tempRoomDb.close()
@@ -314,6 +322,8 @@ object DatabaseBackupUtil {
                     }
                     AppDatabase.clearSidecars(dbFile)
                     setRestoreState(context, RestoreState.LIVE_DATABASE_MOVED)
+
+                    AppDatabase.clearSidecars(tempRestoredFile)
 
                     // Atomic rename on the exact same filesystem directory
                     if (!tempRestoredFile.renameTo(dbFile)) {
@@ -385,6 +395,14 @@ object DatabaseBackupUtil {
                     setRestoreState(context, RestoreState.RECOVERY_REQUIRED)
                     throw IOException("Restoration failed and was rolled back safely: ${e.message}", e)
                 }
+            } catch (e: Exception) {
+                tempIncomingFile.delete()
+                tempRestoredFile.delete()
+                val currentState = getRestoreState(context)
+                if (currentState == RestoreState.STAGED || currentState == RestoreState.NONE) {
+                    setRestoreState(context, initialState)
+                }
+                throw e
             } finally {
                 hardwareKey.fill(0)
             }
