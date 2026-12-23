@@ -55,30 +55,6 @@ CipherTrack is designed with defense-in-depth layers aligned with modern mobile 
 * **On-Device AI & ML:** MediaPipe Tasks GenAI / LiteRT-LM (`Gemma 3 1B IT`)
 * **Build Optimization:** R8 / ProGuard minification (`isMinifyEnabled = true`) and resource shrinking (`isShrinkResources = true`)
 
-## 🚀 Build from Source (For Developers)
-
-### Prerequisites
-
-* **Android Studio** (Ladybug or newer recommended)
-* **Android SDK:** Target/Compile SDK matching project Gradle config
-* **Device:** Physical Android device (recommended for StrongBox/TEE hardware testing and on-device AI performance). *Note: Advanced on-device AI analysis requires **Android 14+ / 15+** depending on the model engine.*
-
-### Build & Run
-
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/venkatbhoogarbh/CipherTrack.git
-   cd CipherTrack
-   ```
-
-2. Open the project in **Android Studio** and allow Gradle to sync.
-
-3. Build a **Release APK** (to test R8 shrinking and real production size):
-   ```bash
-   ./gradlew assembleRelease
-   ```
-   Or use **Build > Build Bundle(s) / APK(s) > Build APK(s)** in Android Studio.
-
 ## 📦 Project Structure (Core Security & AI)
 
 * `DatabaseKeyManager.kt` – Hardware-backed AES-256 key generation and lifecycle management.
