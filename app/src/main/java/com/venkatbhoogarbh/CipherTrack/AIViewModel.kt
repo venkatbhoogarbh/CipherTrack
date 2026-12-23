@@ -50,7 +50,6 @@ class AIViewModel(application: Application) : AndroidViewModel(application) {
             val instructions = """
                 Welcome to the Smart Command Hub! 
                 Available Commands:
-                • \add [title] [amount] [expense/income]
                 • \weeksum [optional dd.mm.yyyy]
                 • \monthsum [optional mm.yyyy]
                 • \yearsum [optional yyyy]
@@ -67,28 +66,25 @@ class AIViewModel(application: Application) : AndroidViewModel(application) {
         val helpMessage = """
             Available Commands
             
-            1. \add: Add a new transaction to your records.
-            Format: \add [title] [amount] [expense/income]
-            
-            2. \weeksum: View a summary of transactions and spending for the current week.
+            1. \weeksum: View a summary of transactions and spending for the current week.
             Format: \weeksum [optional dd.mm.yyyy]
             
-            3. \monthsum: Generate a summary of transactions and spending for the current month.
+            2. \monthsum: Generate a summary of transactions and spending for the current month.
             Format: \monthsum [optional mm.yyyy]
             
-            4. \yearsum: Display an annual summary of transactions, spending, and financial activity.
+            3. \yearsum: Display an annual summary of transactions, spending, and financial activity.
             Format: \yearsum [optional yyyy]
             
-            5. \budget: Check your current budget or update budget limits.
+            4. \budget: Check your current budget or update budget limits.
             Format: \budget [optional amount]
             
-            6. \goal: View or modify your financial savings goals.
+            5. \goal: View or modify your financial savings goals.
             Format: \goal [optional amount]
             
-            7. \recurring: Create and manage recurring transactions such as bills, subscriptions, rent, or utility payments.
+            6. \recurring: Create and manage recurring transactions such as bills, subscriptions, rent, or utility payments.
             Format: \recurring [title] [optional amount]
             
-            8. \predict: Analyze historical data to forecast future spending or financial trends.
+            7. \predict: Analyze historical data to forecast future spending or financial trends.
             Format: \predict
 
 
@@ -130,7 +126,6 @@ class AIViewModel(application: Application) : AndroidViewModel(application) {
 
             viewModelScope.launch {
                 when (command) {
-                    "\\add" -> handleAddCommand(parts)
                     "\\weeksum" -> handleWeekSum(parts)
                     "\\monthsum" -> handleMonthSum(parts)
                     "\\yearsum" -> handleYearSum(parts)
@@ -147,48 +142,8 @@ class AIViewModel(application: Application) : AndroidViewModel(application) {
             if (pendingRecurringChoices != null) {
                 _kotlinMessages.add(ChatMessage("Please type a valid number (1-${pendingRecurringChoices?.size}) to select your choice.", false))
             } else {
-                _kotlinMessages.add(ChatMessage("I only understand commands starting with \\ (e.g. \\add, \\weeksum).", false))
+                _kotlinMessages.add(ChatMessage("I only understand commands starting with \\ (e.g. \\weeksum, \\monthsum).", false))
             }
-        }
-    }
-
-    private suspend fun handleAddCommand(parts: List<String>) {
-        if (parts.size < 4) {
-            _kotlinMessages.add(ChatMessage("Invalid format. Use: \\add [title] [amount] [expense/income]", false))
-            return
-        }
-
-        try {
-            val typeInput = parts.last().lowercase()
-            val amountStr = parts[parts.size - 2]
-            val amount = amountStr.toDoubleOrNull() ?: throw Exception("Invalid amount")
-            
-            // Everything between index 1 and size - 2 is part of the title
-            val title = parts.subList(1, parts.size - 2).joinToString(" ").trim()
-            
-            if (title.isEmpty()) throw Exception("Title cannot be empty")
-            
-            val type = if (typeInput == "income") "Earn" else "Spent"
-            val categoryType = if (typeInput == "income") CategoryType.INCOME else CategoryType.EXPENSE
-
-            val categories = withContext(Dispatchers.IO) { db.categoryDao().getAllOnce() }
-            val otherCategory = categories.find { 
-                it.name.equals("Others", ignoreCase = true) && it.type == categoryType 
-            }
-
-            val transaction = Transaction(
-                date = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date()),
-                title = title,
-                description = "Added by AI",
-                amount = amount,
-                type = type,
-                categoryId = otherCategory?.id
-            )
-
-            withContext(Dispatchers.IO) { db.transactionDao().insert(transaction) }
-            _kotlinMessages.add(ChatMessage("Success! Added $type: $title (₹$amount) under category 'Others'", false))
-        } catch (e: Exception) {
-            _kotlinMessages.add(ChatMessage("Error: ${e.message}", false))
         }
     }
 
@@ -539,7 +494,7 @@ class AIViewModel(application: Application) : AndroidViewModel(application) {
                     1. ONLY answer questions that are directly about: income, expenses, budgeting, savings, investments, financial planning, debt, taxes, and spending advice.
                     2. If the user asks ANYTHING outside of finance (e.g. coding, history, recipes, general knowledge, jokes, relationships), respond ONLY with: "I'm FinBot, your CipherTrack financial assistant. I can only help with finance-related questions."
                     3. NEVER break character. NEVER pretend to be a general assistant.
-                    4. NEVER execute or suggest commands yourself. If the user wants to add a transaction, tell them to type \add [amount] [title] [expense/income].
+                    4. NEVER execute or suggest commands yourself.
                     5. Keep all responses short, clear, and practical. No long essays.
                     6. You have access to the user's financial summary below. Use it to give personalized answers.
                     7. NEVER start your response with greetings like "Okay!", "Sure!", "Great!" or any filler opener. Get straight to the answer.
@@ -556,11 +511,6 @@ class AIViewModel(application: Application) : AndroidViewModel(application) {
                 withContext(Dispatchers.Main) {
                     _aiMessages.add(ChatMessage(response, false))
                     _isGenerating.value = false
-                    
-                    // Intercept commands like \add from AI response if it suggests them
-                    if (response.trim().startsWith("\\add")) {
-                        processCommand(response.trim())
-                    }
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
