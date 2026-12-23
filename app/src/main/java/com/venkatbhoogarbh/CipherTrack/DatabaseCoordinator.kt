@@ -19,7 +19,10 @@ enum class CoordinatorState {
     RECOVERY_REQUIRED
 }
 
-class DatabasePermitContext(val held: Boolean = true) : AbstractCoroutineContextElement(Key) {
+class DatabasePermitContext(
+    val held: Boolean = true,
+    internal val token: PermitToken? = null
+) : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<DatabasePermitContext>
 }
 
@@ -50,8 +53,13 @@ class DatabaseCoordinator {
     suspend fun getActiveOperations(): Int = mutex.withLock { activeOperations }
 
     suspend fun acquirePermit(): PermitToken {
-        if (coroutineContext[DatabasePermitContext]?.held == true) {
-            throw IllegalStateException("Nested permit acquisition is prohibited.")
+        val existingContext = coroutineContext[DatabasePermitContext]
+        if (existingContext != null) {
+            if (existingContext.token?.released?.get() == true) {
+                throw IllegalStateException("Database access denied: parent permit has been released.")
+            } else {
+                throw IllegalStateException("Nested permit acquisition is prohibited.")
+            }
         }
 
         while (true) {
@@ -75,8 +83,10 @@ class DatabaseCoordinator {
             try {
                 deferred.await()
             } catch (e: CancellationException) {
-                mutex.withLock {
-                    admissionQueue.remove(deferred)
+                withContext(NonCancellable) {
+                    mutex.withLock {
+                        admissionQueue.remove(deferred)
+                    }
                 }
                 throw e
             }
@@ -88,7 +98,7 @@ class DatabaseCoordinator {
             throw IllegalStateException("PermitToken belongs to a different DatabaseCoordinator instance.")
         }
 
-        val (shouldSignal, genToSignal, targetDeferred) = mutex.withLock {
+        val targetDeferred = mutex.withLock {
             if (!token.released.compareAndSet(false, true)) {
                 throw IllegalStateException("Permit already released or invalid token.")
             }
@@ -97,32 +107,31 @@ class DatabaseCoordinator {
                 throw IllegalStateException("Permit release underflow: activeOperations is <= 0")
             }
             activeOperations--
-            val signal = (activeOperations == 0 && state == CoordinatorState.DRAINING)
-            Triple(signal, drainGeneration, drainDeferred)
-        }
-
-        if (shouldSignal) {
-            signalDrainCompletion(genToSignal, targetDeferred)
-        }
-    }
-
-    private suspend fun signalDrainCompletion(targetGen: Long, deferred: CompletableDeferred<Unit>?) {
-        mutex.withLock {
-            if (drainGeneration == targetGen && state == CoordinatorState.DRAINING) {
+            if (activeOperations == 0 && state == CoordinatorState.DRAINING) {
                 state = CoordinatorState.MAINTENANCE
+                val def = drainDeferred
                 drainDeferred = null
-                deferred?.complete(Unit)
+                def
+            } else {
+                null
             }
         }
+
+        targetDeferred?.complete(Unit)
     }
 
     suspend fun <T> withPermit(block: suspend () -> T): T {
-        if (coroutineContext[DatabasePermitContext]?.held == true) {
-            throw IllegalStateException("Nested permit acquisition is prohibited.")
+        val existingContext = coroutineContext[DatabasePermitContext]
+        if (existingContext != null) {
+            if (existingContext.token?.released?.get() == true) {
+                throw IllegalStateException("Database access denied: parent permit has been released.")
+            } else {
+                throw IllegalStateException("Nested permit acquisition is prohibited.")
+            }
         }
         val token = acquirePermit()
         try {
-            return withContext(DatabasePermitContext(true)) {
+            return withContext(DatabasePermitContext(held = true, token = token)) {
                 block()
             }
         } finally {
@@ -151,10 +160,16 @@ class DatabaseCoordinator {
         if (setup.deferred != null) {
             try {
                 setup.deferred.await()
+                mutex.withLock {
+                    if (drainGeneration == setup.targetGen && state == CoordinatorState.DRAINING) {
+                        state = CoordinatorState.MAINTENANCE
+                        drainDeferred = null
+                    }
+                }
             } catch (e: CancellationException) {
                 withContext(NonCancellable) {
                     mutex.withLock {
-                        if (drainGeneration == setup.targetGen && state == CoordinatorState.DRAINING) {
+                        if (drainGeneration == setup.targetGen && (state == CoordinatorState.DRAINING || state == CoordinatorState.MAINTENANCE)) {
                             drainDeferred = null
                             state = CoordinatorState.NORMAL
                             val waiters = admissionQueue.toList()
@@ -174,9 +189,12 @@ class DatabaseCoordinator {
             withContext(NonCancellable) {
                 mutex.withLock {
                     if (drainGeneration == setup.targetGen) {
-                        if (e is CancellationException && !tracker.hasMutationStarted()) {
+                        if (!tracker.hasMutationStarted()) {
+                            // Before mutation started (whether CancellationException or ordinary failure):
+                            // database was not modified, safe to return to NORMAL.
                             state = CoordinatorState.NORMAL
                         } else {
+                            // After mutation started: database state uncertain -> RECOVERY_REQUIRED.
                             state = CoordinatorState.RECOVERY_REQUIRED
                         }
                     }

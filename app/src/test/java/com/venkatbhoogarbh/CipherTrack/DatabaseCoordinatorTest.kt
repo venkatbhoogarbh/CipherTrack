@@ -3,6 +3,7 @@ package com.venkatbhoogarbh.CipherTrack
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.coroutines.EmptyCoroutineContext
 
 class DatabaseCoordinatorTest {
 
@@ -16,6 +17,7 @@ class DatabaseCoordinatorTest {
         assertEquals(1, coordinator.getActiveOperations())
         coordinator.releasePermit(token)
         assertEquals(0, coordinator.getActiveOperations())
+        assertEquals(CoordinatorState.NORMAL, coordinator.getCurrentState())
     }
 
     @Test
@@ -24,7 +26,7 @@ class DatabaseCoordinatorTest {
         val jobs = List(10) {
             launch(Dispatchers.Default) {
                 val token = coordinator.acquirePermit()
-                yield()
+                delay(10L)
                 coordinator.releasePermit(token)
             }
         }
@@ -50,6 +52,7 @@ class DatabaseCoordinatorTest {
             yield()
         }
         assertEquals(CoordinatorState.DRAINING, coordinator.getCurrentState())
+        assertEquals(1, coordinator.getActiveOperations())
 
         val lateAcquire = async(Dispatchers.Default) {
             val lateToken = coordinator.acquirePermit()
@@ -62,6 +65,7 @@ class DatabaseCoordinatorTest {
         maintenanceStarted.await()
         lateAcquire.await()
         assertEquals(CoordinatorState.NORMAL, coordinator.getCurrentState())
+        assertEquals(0, coordinator.getActiveOperations())
     }
 
     @Test
@@ -78,27 +82,33 @@ class DatabaseCoordinatorTest {
         val token = coordinator.acquirePermit()
         assertEquals(1, coordinator.getActiveOperations())
         coordinator.releasePermit(token)
+        assertEquals(CoordinatorState.NORMAL, coordinator.getCurrentState())
     }
 
     @Test
     fun test5_cancellationWhileWaitingForAdmission() = runBlocking {
         val coordinator = DatabaseCoordinator()
-        coordinator.initiateMaintenance { tracker ->
-            tracker.markMutationStarted()
-            coroutineScope {
-                val job = launch(Dispatchers.Default) {
-                    try {
-                        coordinator.acquirePermit()
-                        fail("Should have been cancelled")
-                    } catch (_: CancellationException) {
-                        // expected
-                    }
-                }
-                yield()
-                job.cancelAndJoin()
+        val maintenanceBlockReached = CompletableDeferred<Unit>()
+        val maintenanceJob = launch(Dispatchers.Default) {
+            coordinator.initiateMaintenance { _ ->
+                // Before mutation starts, cancellation should restore NORMAL
+                maintenanceBlockReached.complete(Unit)
+                CompletableDeferred<Unit>().await()
             }
         }
+
+        maintenanceBlockReached.await()
+        assertEquals(CoordinatorState.MAINTENANCE, coordinator.getCurrentState())
+
+        val waiterJob = launch(Dispatchers.Default) {
+            coordinator.acquirePermit()
+        }
+        yield()
+
+        waiterJob.cancelAndJoin()
+        maintenanceJob.cancelAndJoin()
         assertEquals(CoordinatorState.NORMAL, coordinator.getCurrentState())
+        assertEquals(0, coordinator.getActiveOperations())
     }
 
     @Test
@@ -108,8 +118,7 @@ class DatabaseCoordinatorTest {
 
         val maintenanceJob = launch(Dispatchers.Default) {
             try {
-                coordinator.initiateMaintenance { tracker ->
-                    tracker.markMutationStarted()
+                coordinator.initiateMaintenance { _ ->
                     fail("Should not execute maintenance")
                 }
             } catch (_: CancellationException) {
@@ -233,20 +242,38 @@ class DatabaseCoordinatorTest {
             }
         }
         assertEquals(0, coordinator.getActiveOperations())
+        assertEquals(CoordinatorState.NORMAL, coordinator.getCurrentState())
     }
 
     @Test
-    fun test13_concurrentChildCoroutinesIndependentPermits() = runBlocking {
+    fun test13_structuredAndIndependentChildSemantics() = runBlocking {
         val coordinator = DatabaseCoordinator()
         coordinator.withPermit {
-            val deferredChild = CoroutineScope(Dispatchers.Default).async {
-                val childToken = coordinator.acquirePermit()
-                coordinator.releasePermit(childToken)
-                true
+            coroutineScope {
+                // 1 & 2: Structured child inheriting parent context and attempting nested acquisition
+                val nestedJob = launch {
+                    try {
+                        coordinator.acquirePermit()
+                        fail("Structured child nested acquisition should be prohibited")
+                    } catch (e: IllegalStateException) {
+                        assertTrue(e.message?.contains("Nested permit acquisition is prohibited") == true)
+                    }
+                }
+                nestedJob.join()
             }
-            assertTrue(deferredChild.await())
         }
+
+        // 3: Independent coroutine (outside parent context) acquiring its own permit
+        val independentDeferred = async(Dispatchers.Default + EmptyCoroutineContext) {
+            val indToken = coordinator.acquirePermit()
+            assertEquals(1, coordinator.getActiveOperations())
+            coordinator.releasePermit(indToken)
+            true
+        }
+        assertTrue(independentDeferred.await())
+
         assertEquals(0, coordinator.getActiveOperations())
+        assertEquals(CoordinatorState.NORMAL, coordinator.getCurrentState())
     }
 
     @Test
@@ -264,5 +291,52 @@ class DatabaseCoordinatorTest {
         } catch (_: Exception) {}
 
         assertEquals(CoordinatorState.RECOVERY_REQUIRED, coordinator.getCurrentState())
+    }
+
+    @Test
+    fun test15_ordinaryFailureBeforeMutationDoesNotRequireRecovery() = runBlocking {
+        val coordinator = DatabaseCoordinator()
+        val maintenanceJob = launch(Dispatchers.Default) {
+            try {
+                coordinator.initiateMaintenance { _ ->
+                    // Did NOT call tracker.markMutationStarted()
+                    throw RuntimeException("Pre-mutation failure")
+                }
+            } catch (_: RuntimeException) {
+                // expected
+            }
+        }
+
+        maintenanceJob.join()
+        assertEquals(CoordinatorState.NORMAL, coordinator.getCurrentState())
+        assertEquals(0, coordinator.getActiveOperations())
+    }
+
+    @Test
+    fun test16_cancellationAfterDrainCompletionBeforeMaintenanceBlock() = runBlocking {
+        val coordinator = DatabaseCoordinator()
+        val token = coordinator.acquirePermit()
+
+        val maintenanceJob = launch(Dispatchers.Default) {
+            try {
+                coordinator.initiateMaintenance { _ ->
+                    // Before mutation starts, cancellation should restore NORMAL
+                    CompletableDeferred<Unit>().await()
+                }
+            } catch (_: CancellationException) {
+                // expected
+            }
+        }
+
+        while (coordinator.getCurrentState() != CoordinatorState.DRAINING) {
+            yield()
+        }
+
+        coordinator.releasePermit(token)
+        // Drain completed, maintenance reached, cancel before mutation starts.
+        maintenanceJob.cancelAndJoin()
+
+        assertEquals(CoordinatorState.NORMAL, coordinator.getCurrentState())
+        assertEquals(0, coordinator.getActiveOperations())
     }
 }
